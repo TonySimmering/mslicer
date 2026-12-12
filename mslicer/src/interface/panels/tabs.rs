@@ -41,9 +41,9 @@ impl Tab {
             Self::Models => "Models",
             Self::Notes => "Notes",
             Self::Preferences => "Preferences",
-            Self::RemotePrint => "Remote Print",
-            Self::SliceConfig => "Slice Config",
-            Self::Sliced => "Sliced",
+            Self::RemotePrint => "Device",
+            Self::SliceConfig => "Print Settings",
+            Self::Sliced => "Preview",
             Self::Supports => "Supports",
             Self::Viewport => "Viewport",
         }

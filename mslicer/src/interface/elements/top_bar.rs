@@ -6,19 +6,24 @@ use common::{misc::human_duration, units::Seconds};
 use const_format::concatcp;
 use egui::{
     Align, Align2, Button, Context, FontId, Frame, Grid, Id, Layout, PopupAnchor, ProgressBar,
-    Stroke, StrokeKind, TopBottomPanel, Ui, vec2,
+    RichText, Stroke, StrokeKind, TopBottomPanel, Ui, vec2,
 };
 use egui_phosphor::regular::{
     ARROW_SQUARE_IN, CARDS, FILE_TEXT, GIT_DIFF, HAMMER, HOURGLASS, LIFEBUOY, PUSH_PIN, STACK, X,
 };
 
 use crate::{
-    core::{App, config::ui::RecentFile, project::Collection},
+    core::{
+        App,
+        config::ui::RecentFile,
+        project::Collection,
+        state::{Stage, Tool},
+    },
     interface::{
         components::{labeled_separator, link_button},
         panels::Tab,
         shortcuts::{self, Shortcut},
-        tools,
+        theme, tools,
     },
     system::arguments::OpenInto,
 };
@@ -241,22 +246,69 @@ pub fn ui(app: &mut App, ctx: &Context) {
                     app.config.ui.about |= ui.button("About mslicer").clicked();
                 });
 
-                ui.add_enabled_ui(!app.is_slicing(), |ui| {
-                    let shortcut = app.config.keybinds.get(shortcuts::SLICE_SHORTCUT.keybind);
-                    let slice_button = ui.add(
-                        Button::new(concatcp!(STACK, " Slice"))
-                            .shortcut_text(ctx.format_shortcut(&shortcut)),
-                    );
-                    slice_button.clicked().then(|| app.slice());
-                });
+                ui.separator();
+                stage_selector(app, ui);
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(2.0);
                     tasks_button(app, ctx, ui);
+                    slice_button(app, ctx, ui);
                     ui.take_available_width();
                 });
             });
         });
+}
+
+/// Workflow stages: each one brings the matching panel and tool forward.
+fn stage_selector(app: &mut App, ui: &mut Ui) {
+    for stage in Stage::ALL {
+        let active = app.state.stage == stage;
+        let mut text = RichText::new(stage.name()).strong();
+        if active {
+            text = text.color(theme::ON_ACCENT);
+        }
+
+        let mut button = Button::new(text).min_size(vec2(84.0, 0.0));
+        if active {
+            button = button.fill(theme::ACCENT);
+        }
+
+        if ui.add(button).clicked() {
+            app.state.stage = stage;
+            let (tab, tool) = match stage {
+                Stage::Prepare => (Tab::SliceConfig, Some(Tool::Select)),
+                Stage::Supports => (Tab::Supports, Some(Tool::Support)),
+                Stage::Preview => (Tab::Sliced, None),
+                Stage::Device => (Tab::RemotePrint, None),
+            };
+
+            app.panels.focus_tab(tab);
+            if let Some(tool) = tool {
+                app.state.tool = tool;
+            }
+        }
+    }
+}
+
+/// Primary action, always visible on the right side of the top bar.
+fn slice_button(app: &mut App, ctx: &Context, ui: &mut Ui) {
+    ui.add_enabled_ui(!app.is_slicing(), |ui| {
+        let shortcut = app.config.keybinds.get(shortcuts::SLICE_SHORTCUT.keybind);
+        let text = RichText::new(concatcp!(STACK, " Slice"))
+            .strong()
+            .color(theme::ON_ACCENT);
+        let button = Button::new(text)
+            .fill(theme::ACCENT)
+            .min_size(vec2(96.0, 0.0));
+
+        let response = ui
+            .add(button)
+            .on_hover_text(format!("Slice ({})", ctx.format_shortcut(&shortcut)));
+        if response.clicked() {
+            app.slice();
+            app.state.stage = Stage::Preview;
+        }
+    });
 }
 
 fn actions_menu(app: &mut App, ui: &mut Ui) {

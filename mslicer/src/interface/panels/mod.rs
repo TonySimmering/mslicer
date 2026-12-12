@@ -10,7 +10,7 @@ mod preferences;
 pub mod remote_print;
 mod slice_config;
 mod sliced;
-mod supports;
+pub mod supports;
 mod tabs;
 mod viewport;
 
@@ -110,13 +110,19 @@ impl Panels {
 }
 
 fn default_dock_layout(surface: &mut Tree<Tab>) {
-    let [_old_node, new_node] = surface.split_left(NodeIndex::root(), 0.2, vec![Tab::Models]);
-    let [_old_node, new_node] = surface.split_below(
+    // Viewport on the left with a single settings column on the right: the
+    // model list on top and the workflow panels below it.
+    let [_old_node, new_node] = surface.split_right(NodeIndex::root(), 0.78, vec![Tab::Models]);
+    surface.split_below(
         new_node,
-        0.4,
-        vec![Tab::SliceConfig, Tab::Supports, Tab::Notes],
+        0.35,
+        vec![
+            Tab::SliceConfig,
+            Tab::Supports,
+            Tab::RemotePrint,
+            Tab::Preferences,
+        ],
     );
-    surface.split_below(new_node, 0.6, vec![Tab::Preferences, Tab::RemotePrint]);
 }
 
 impl Deref for Panels {

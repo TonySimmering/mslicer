@@ -193,6 +193,47 @@ fn generate_support(app: &mut App, model: usize) {
     }
 }
 
+/// Generates supports for every selected model in one step, preparing the
+/// models (building acceleration structures) first when needed.
+pub fn auto_support_selected(app: &mut App) {
+    let selected = app.state.selected.selected_models().collect::<Vec<_>>();
+
+    let mut preparing = Vec::new();
+    for model in (app.project.models.iter()).filter(|x| selected.contains(&x.id)) {
+        let mesh = model.mesh.mesh_id();
+        if !model.has_acceleration_structures() && !preparing.contains(&mesh) {
+            preparing.push(mesh);
+            app.tasks.add(BuildAccelerationStructures::new(model));
+        }
+    }
+
+    for id in selected {
+        if !app.state.pending_auto_support.contains(&id) {
+            app.state.pending_auto_support.push(id);
+        }
+    }
+}
+
+/// Starts support generation for queued models once they have been prepared.
+pub fn process_pending_supports(app: &mut App) {
+    if app.state.pending_auto_support.is_empty() {
+        return;
+    }
+
+    let pending = std::mem::take(&mut app.state.pending_auto_support);
+    for id in pending {
+        let Some(idx) = app.project.models.iter().position(|x| x.id == id) else {
+            continue; // model was removed
+        };
+
+        if app.project.models[idx].has_acceleration_structures() {
+            generate_support(app, idx);
+        } else {
+            app.state.pending_auto_support.push(id);
+        }
+    }
+}
+
 pub fn manual_support_placement(app: &mut App, clicked: bool) {
     let workspace = &app.state.workspace;
     if workspace.is_moving {
