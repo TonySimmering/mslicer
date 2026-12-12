@@ -2,7 +2,7 @@
 
 use egui::{Button, Context, Frame, RichText, SidePanel, Ui, Vec2, Widget};
 use egui_phosphor::regular::{
-    BANDAIDS, FOLDER_OPEN, INFO, MAGNIFYING_GLASS, SPARKLE, SQUARES_FOUR,
+    BANDAIDS, CUBE_FOCUS, FOLDER_OPEN, INFO, MAGNIFYING_GLASS, SPARKLE, SQUARES_FOUR,
 };
 
 use crate::{
@@ -11,7 +11,7 @@ use crate::{
         state::{Stage, Tool},
     },
     interface::{panels::supports::auto_support_selected, shortcuts},
-    task::MeshRepair,
+    task::{AutoOrient, MeshRepair},
 };
 
 const TOGGLE_HOVER_TIP: &str = "Toggle hover overlay.\nShift click to toggle detailed view.";
@@ -73,6 +73,22 @@ fn toolbar(app: &mut App, ctx: &Context, ui: &mut Ui) {
     });
 
     ui.add_enabled_ui(has_selection, |ui| {
+        if tool_button(CUBE_FOCUS)
+            .ui(ui)
+            .on_hover_text(
+                "Auto Orient\nRotate the selected models to reduce supports and layer area.",
+            )
+            .on_disabled_hover_text("Select a model to orient it.")
+            .clicked()
+        {
+            let selected = app.state.selected.selected_models().collect::<Vec<_>>();
+            for model in app.project.models.iter() {
+                if selected.contains(&model.id) {
+                    app.tasks.add(AutoOrient::new(model));
+                }
+            }
+        }
+
         if tool_button(BANDAIDS)
             .ui(ui)
             .on_hover_text("Repair\nRepair the selected models.")
