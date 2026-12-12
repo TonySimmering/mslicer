@@ -32,14 +32,21 @@ pub fn send_command(socket: &mut WebSocket<TcpStream>, mainboard_id: &str, cmd: 
 pub enum Cmd {
     RefreshStatus,
     RefreshAttributes,
-    StartPrinting { filename: String, start_layer: u32 },
+    StartPrinting {
+        filename: String,
+        start_layer: u32,
+    },
     PausePrinting,
     StopPrinting,
     ResumePrinting,
+    /// Turns the camera stream on or off, the response carries its URL.
+    VideoStream {
+        enable: bool,
+    },
 }
 
 impl Cmd {
-    pub fn cmd(&self) -> u8 {
+    pub fn cmd(&self) -> u16 {
         match self {
             Cmd::RefreshStatus => 0,
             Cmd::RefreshAttributes => 1,
@@ -47,6 +54,7 @@ impl Cmd {
             Cmd::PausePrinting => 129,
             Cmd::StopPrinting => 130,
             Cmd::ResumePrinting => 131,
+            Cmd::VideoStream { .. } => 386,
         }
     }
 
@@ -64,6 +72,7 @@ impl Cmd {
             Cmd::PausePrinting => json!({}),
             Cmd::StopPrinting => json!({}),
             Cmd::ResumePrinting => json!({}),
+            Cmd::VideoStream { enable } => json!({ "Enable": *enable as u8 }),
         }
     }
 }

@@ -179,6 +179,14 @@ impl RemotePrintManagerInner {
         }
     }
 
+    /// Starts or stops the printer's camera stream (SDCP v3 printers only).
+    pub fn set_camera(&self, mainboard: &str, enable: bool) -> Result<()> {
+        match self.protocol_version(mainboard) {
+            Some(ProtocolVersion::V3) => self.v3.set_camera(mainboard, enable),
+            _ => bail!("This printer does not support camera streaming."),
+        }
+    }
+
     pub fn set_timeout(&self, timeout: Duration) -> Result<()> {
         self.udp.set_read_timeout(Some(timeout))?;
         Ok(())

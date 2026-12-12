@@ -10,8 +10,26 @@ pub struct Client {
     pub last_update: i64,
     pub protocol_version: ProtocolVersion,
 
+    /// What the printer reports it is doing, e.g. "Idle".
+    pub status: String,
     pub print: PrintState,
     pub transfer: TransferState,
+    /// `None` if the printer's protocol has no camera support.
+    pub camera: Option<CameraState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "type")]
+pub enum CameraState {
+    Off,
+    /// Waiting for the printer to answer.
+    Requested,
+    Streaming {
+        url: String,
+    },
+    Failed {
+        reason: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -99,6 +117,8 @@ impl Client {
             name: client.attributes.name.clone(),
             last_update: client.last_update.load(Ordering::Relaxed),
             protocol_version: ProtocolVersion::V1,
+            status: format!("{:?}", status.current_status),
+            camera: None,
             print: {
                 use v1::status::{PrintStatus::*, Status};
 
@@ -176,6 +196,8 @@ impl Client {
             name: attributes.name.clone(),
             last_update: client.last_update,
             protocol_version: ProtocolVersion::V3,
+            status: status.description().to_owned(),
+            camera: Some(client.camera.clone()),
             print: {
                 let print = &status.print_info;
                 let base = PrintCommon {
@@ -183,11 +205,11 @@ impl Client {
                     total_layers: print.total_layer,
                     duration_estimate: print.total_ticks,
                     layer: print.current_layer,
-                    elapsed: print.total_layer,
+                    elapsed: print.current_ticks,
                 };
 
                 match &print.status {
-                    PrintStatus::Idle => PrintState::None,
+                    PrintStatus::Idle | PrintStatus::Unknown => PrintState::None,
                     PrintStatus::Starting
                     | PrintStatus::Lowering
                     | PrintStatus::Exposing
