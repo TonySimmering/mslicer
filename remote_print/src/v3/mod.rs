@@ -21,7 +21,7 @@ use ureq::unversioned::multipart::{Form, Part};
 
 use crate::{
     Response,
-    client::{self, TransferState},
+    client::{self, CameraState, TransferState},
     epoch,
     v3::{
         commands::{Cmd, send_command},
@@ -35,6 +35,18 @@ use crate::{
 pub mod commands;
 pub mod status;
 
+const VIDEO_STREAM_CMD: u16 = 386;
+
+/// Printers may report the stream with a placeholder or relative address,
+/// make sure it points at the printer.
+fn stream_url(url: &str, ip: Ipv4Addr) -> String {
+    if url.contains("://") {
+        url.to_owned()
+    } else {
+        format!("rtsp://{}", url.trim_start_matches('/')).replace("${ipaddr}", &ip.to_string())
+    }
+}
+
 type PrintCompletion = Arc<Mutex<Box<dyn FnMut(&client::Client) + Send>>>;
 
 pub struct RemotePrintV3 {
@@ -46,6 +58,7 @@ pub struct Client {
     pub attributes: Option<Attributes>,
     pub status: Option<State>,
     pub transfer: TransferState,
+    pub camera: CameraState,
 
     pub ip: Ipv4Addr,
     pub last_update: i64,
@@ -167,6 +180,28 @@ impl RemotePrintV3 {
                                 serde_json::from_str::<ResponseMessage>(text)
                             {
                                 let (cmd, ack) = (response.data.cmd, response.data.data.ack);
+                                if cmd == VIDEO_STREAM_CMD
+                                    && let Some(client) = clients.lock().get_mut(&mainboard_id)
+                                {
+                                    let url = response.data.data.video_url;
+                                    client.camera = match (ack, url) {
+                                        // Disabling also acks without a url.
+                                        (0, Some(url)) if !url.is_empty() => {
+                                            CameraState::Streaming { url: stream_url(&url, ip) }
+                                        }
+                                        (0, _) => CameraState::Off,
+                                        (1, _) => CameraState::Failed {
+                                            reason: "Too many viewers are already connected to the camera.".into(),
+                                        },
+                                        (2, _) => CameraState::Failed {
+                                            reason: "The printer reports that no camera is connected.".into(),
+                                        },
+                                        (code, _) => CameraState::Failed {
+                                            reason: format!("The printer could not start the camera (code {code})."),
+                                        },
+                                    };
+                                }
+
                                 if ack != 0 {
                                     warn!(
                                         "Printer `{mainboard_id}` rejected command {cmd} with {ack}"
@@ -267,6 +302,19 @@ impl RemotePrintV3 {
         self.send_cmd(mainboard, Cmd::StopPrinting)
     }
 
+    /// Asks the printer to start or stop its camera stream. The result shows
+    /// up in the client's camera state once the printer answers.
+    pub fn set_camera(&self, mainboard: &str, enable: bool) -> Result<()> {
+        if let Some(client) = self.clients().get_mut(mainboard) {
+            client.camera = if enable {
+                CameraState::Requested
+            } else {
+                CameraState::Off
+            };
+        }
+        self.send_cmd(mainboard, Cmd::VideoStream { enable })
+    }
+
     fn send_cmd(&self, mainboard: &str, cmd: Cmd) -> Result<()> {
         let clients = self.clients();
         let client = clients
@@ -283,6 +331,7 @@ impl Client {
             attributes: None,
             status: None,
             transfer: TransferState::None,
+            camera: CameraState::Off,
 
             ip,
             last_update: 0,

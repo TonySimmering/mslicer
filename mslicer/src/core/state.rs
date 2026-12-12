@@ -46,6 +46,8 @@ pub struct UiState {
     pub working_address: String,
     pub working_filename: String,
     pub remote_print_connecting: RemotePrintConnectStatus,
+    /// Printers whose camera stream should be opened once it is ready.
+    pub camera_auto_open: std::collections::HashSet<String>,
     pub shared_webhook: Arc<SharedPrintCompletion>,
 
     // slice preview

@@ -106,6 +106,10 @@ pub enum PrintStatus {
     Stopped = 8,
     Complete = 9,
     FileChecking = 10,
+    /// Any state this client doesn't know about, so new firmware doesn't
+    /// break status updates.
+    #[serde(other)]
+    Unknown = 255,
 }
 
 #[repr(u8)]
@@ -117,6 +121,8 @@ pub enum PrintError {
     InvalidResolution = 3,
     UnknownFormat = 4,
     UnknownModel = 5,
+    #[serde(other)]
+    Unknown = 255,
 }
 
 #[repr(u8)]
@@ -127,6 +133,8 @@ pub enum Status {
     FileTransferring = 2,
     ExposureTesting = 3,
     DevicesTesting = 4,
+    #[serde(other)]
+    Unknown = 255,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -140,7 +148,7 @@ pub struct Command<T> {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct CommandData<T> {
-    pub cmd: u8,
+    pub cmd: u16,
     pub data: T,
     #[serde(rename = "RequestID")]
     pub request_id: String,
@@ -160,7 +168,7 @@ pub struct ResponseMessage {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct ResponseData {
-    pub cmd: u8,
+    pub cmd: u16,
     pub data: AckData,
     #[serde(rename = "MainboardID")]
     pub mainboard_id: String,
@@ -171,6 +179,9 @@ pub struct ResponseData {
 pub struct AckData {
     #[serde(default)]
     pub ack: u8,
+    /// Set in the response to the video stream command.
+    #[serde(default)]
+    pub video_url: Option<String>,
 }
 
 /// Response to `sdcp/error/{MainboardID}`
@@ -225,6 +236,41 @@ pub struct UploadResponse {
     pub messages: Value,
 }
 
+impl State {
+    /// Short human readable description of what the printer is doing.
+    pub fn description(&self) -> &'static str {
+        let machine = |status: Status| self.current_status.contains(&status);
+
+        match self.print_info.status {
+            PrintStatus::Starting => "Preparing",
+            PrintStatus::Lowering => "Printing (lowering)",
+            PrintStatus::Exposing => "Printing (exposing)",
+            PrintStatus::Retracting => "Printing (lifting)",
+            PrintStatus::Pausing => "Pausing",
+            PrintStatus::Paused => "Paused",
+            PrintStatus::Stopping => "Stopping",
+            PrintStatus::Stopped => "Stopped",
+            PrintStatus::Complete => "Print complete",
+            PrintStatus::FileChecking => "Checking file",
+            PrintStatus::Idle | PrintStatus::Unknown => {
+                if machine(Status::FileTransferring) {
+                    "Receiving file"
+                } else if machine(Status::ExposureTesting) {
+                    "Exposure test"
+                } else if machine(Status::DevicesTesting) {
+                    "Self test"
+                } else if machine(Status::Printing) {
+                    "Printing"
+                } else if machine(Status::Unknown) {
+                    "Busy"
+                } else {
+                    "Idle"
+                }
+            }
+        }
+    }
+}
+
 impl PrintStatus {
     pub fn is_printing(&self) -> bool {
         matches!(
@@ -262,5 +308,46 @@ impl From<Response<ProxyDiscoveryResponse>> for Response<DiscoveryResponse> {
             id: response.id,
             data: response.data.into(),
         }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn video_stream_response() {
+        let text = r#"{"Id":"x","Data":{"Cmd":386,"Data":{"Ack":0,"VideoUrl":"rtsp://192.168.1.50:554/video"},"RequestID":"1","MainboardID":"abc","TimeStamp":1},"Topic":"sdcp/response/abc"}"#;
+        let response = serde_json::from_str::<ResponseMessage>(text).unwrap();
+        assert_eq!(response.data.cmd, 386);
+        assert_eq!(response.data.data.ack, 0);
+        assert_eq!(
+            response.data.data.video_url.as_deref(),
+            Some("rtsp://192.168.1.50:554/video")
+        );
+
+        // Plain acknowledgements have no url.
+        let text = r#"{"Id":"x","Data":{"Cmd":129,"Data":{"Ack":0},"RequestID":"1","MainboardID":"abc","TimeStamp":1},"Topic":"sdcp/response/abc"}"#;
+        let response = serde_json::from_str::<ResponseMessage>(text).unwrap();
+        assert_eq!(response.data.data.video_url, None);
+    }
+
+    #[test]
+    fn status_descriptions() {
+        let state = |machine: &str, print: u8| {
+            let text = format!(
+                r#"{{"CurrentStatus":{machine},"PrintInfo":{{"Status":{print},"CurrentLayer":3,"TotalLayer":10,"CurrentTicks":5,"TotalTicks":50,"ErrorNumber":0,"Filename":"a.goo"}}}}"#
+            );
+            serde_json::from_str::<State>(&text).unwrap()
+        };
+
+        assert_eq!(state("[0]", 0).description(), "Idle");
+        assert_eq!(state("[1]", 1).description(), "Preparing");
+        assert_eq!(state("[1]", 3).description(), "Printing (exposing)");
+        assert_eq!(state("[1]", 6).description(), "Paused");
+        assert_eq!(state("[2]", 0).description(), "Receiving file");
+        // States added by newer firmware don't break parsing.
+        assert_eq!(state("[1]", 42).description(), "Printing");
+        assert_eq!(state("[9]", 0).description(), "Busy");
     }
 }
