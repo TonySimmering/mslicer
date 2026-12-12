@@ -10,13 +10,15 @@ use crate::{
     v3::status::{Command, CommandData},
 };
 
-pub fn send_command(socket: &mut WebSocket<TcpStream>, mainboard_id: &str, cmd: Cmd) {
+/// Sends a command, returning the request id the printer will echo back.
+pub fn send_command(socket: &mut WebSocket<TcpStream>, mainboard_id: &str, cmd: Cmd) -> String {
+    let request_id = format!("{:X}", rng().random::<u64>());
     let message = serde_json::to_string(&Command {
         id: mainboard_id.to_owned(),
         data: CommandData {
             cmd: cmd.cmd(),
             data: cmd.data(),
-            request_id: format!("{:X}", rng().random::<u64>()),
+            request_id: request_id.clone(),
             mainboard_id: mainboard_id.to_owned(),
             time_stamp: epoch(),
             from: 0,
@@ -27,6 +29,7 @@ pub fn send_command(socket: &mut WebSocket<TcpStream>, mainboard_id: &str, cmd: 
     socket
         .send(tungstenite::Message::Text(message.into()))
         .unwrap();
+    request_id
 }
 
 pub enum Cmd {

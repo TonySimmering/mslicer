@@ -122,9 +122,18 @@ impl RemotePrintV3 {
             [{ self.clients } as clients, { self.print_completion }
                 as print_completion],
             move || {
+                // Camera requests awaiting an answer: request id → start or stop.
+                let mut video_requests = HashMap::<String, bool>::new();
                 loop {
                     while let Ok(command) = rx.try_recv() {
-                        send_command(&mut socket, &mainboard_id, command);
+                        let video = match &command {
+                            Cmd::VideoStream { enable } => Some(*enable),
+                            _ => None,
+                        };
+                        let request = send_command(&mut socket, &mainboard_id, command);
+                        if let Some(enable) = video {
+                            video_requests.insert(request, enable);
+                        }
                     }
 
                     {
@@ -182,37 +191,46 @@ impl RemotePrintV3 {
                                 serde_json::from_str::<ResponseMessage>(text)
                             {
                                 let (cmd, ack) = (response.data.cmd, response.data.data.ack);
+                                // Answers to "stop" also carry the stream
+                                // address, so go by what was asked for.
+                                let enable = video_requests.remove(&response.data.request_id);
                                 if cmd == VIDEO_STREAM_CMD
+                                    && enable == Some(true)
                                     && let Some(client) = clients.lock().get_mut(&mainboard_id)
+                                    && client.camera == CameraState::Requested
                                 {
-                                    let url = response.data.data.video_url;
-                                    let requested = client.camera == CameraState::Requested;
-                                    client.camera = match (ack, url) {
-                                        (0, Some(url)) if !url.is_empty() => {
-                                            client.camera_retried = false;
-                                            CameraState::Streaming { url: stream_url(&url, ip) }
-                                        }
-                                        // Disabling also acks without a url. While a
-                                        // start is pending this is the release below.
-                                        (0, _) if requested => CameraState::Requested,
-                                        (0, _) => CameraState::Off,
+                                    let url = response.data.data.video_url.unwrap_or_default();
+                                    client.camera = match ack {
+                                        0 if !url.is_empty() => CameraState::Streaming {
+                                            url: stream_url(&url, ip),
+                                        },
                                         // The printer keeps counting viewers that never
                                         // said goodbye (e.g. the app was closed while
                                         // streaming). Release one slot and try again.
-                                        (1, _) if requested && !client.camera_retried => {
+                                        1 if !client.camera_retried => {
                                             client.camera_retried = true;
-                                            let _ = client.sender.send(Cmd::VideoStream { enable: false });
-                                            let _ = client.sender.send(Cmd::VideoStream { enable: true });
+                                            let _ = client
+                                                .sender
+                                                .send(Cmd::VideoStream { enable: false });
+                                            let _ = client
+                                                .sender
+                                                .send(Cmd::VideoStream { enable: true });
                                             CameraState::Requested
                                         }
-                                        (1, _) => CameraState::Failed {
-                                            reason: "Too many viewers are connected to the camera. Close other camera views, or restart the printer to clear stale ones.".into(),
+                                        // Still refused: the stream itself is often
+                                        // reachable anyway, so try its usual address.
+                                        0 | 1 => CameraState::Streaming {
+                                            url: format!("rtsp://{ip}:554/video"),
                                         },
-                                        (2, _) => CameraState::Failed {
-                                            reason: "The printer reports that no camera is connected.".into(),
+                                        2 => CameraState::Failed {
+                                            reason:
+                                                "The printer reports that no camera is connected."
+                                                    .into(),
                                         },
-                                        (code, _) => CameraState::Failed {
-                                            reason: format!("The printer could not start the camera (code {code})."),
+                                        code => CameraState::Failed {
+                                            reason: format!(
+                                                "The printer could not start the camera (code {code})."
+                                            ),
                                         },
                                     };
                                 }

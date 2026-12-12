@@ -5,7 +5,7 @@
 //! shown as a texture.
 
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Write},
     process::{Child, Command, Stdio},
     sync::Arc,
     thread,
@@ -22,6 +22,8 @@ const HEIGHT: usize = 540;
 const FRAME_RATE: u32 = 15;
 /// How long to wait for the first frame before giving up.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long ffmpeg gets to shut down cleanly before it is killed.
+const QUIT_TIMEOUT: Duration = Duration::from_millis(800);
 
 const NO_FFMPEG: &str = "The live view needs ffmpeg, which could not be started.";
 const NO_VIDEO: &str = "No video was received from the printer camera.";
@@ -65,7 +67,7 @@ impl CameraFeed {
 
     fn spawn(url: &str, input: &[String]) -> Result<Self, String> {
         let filter = format!("fps={FRAME_RATE},scale={WIDTH}:{HEIGHT}");
-        let mut args = ["-hide_banner", "-loglevel", "error", "-nostdin"]
+        let mut args = ["-hide_banner", "-loglevel", "error"]
             .map(String::from)
             .to_vec();
         args.extend(["-fflags", "nobuffer", "-flags", "low_delay"].map(String::from));
@@ -79,7 +81,8 @@ impl CameraFeed {
 
         let mut child = Command::new("ffmpeg")
             .args(&args)
-            .stdin(Stdio::null())
+            // Kept open so ffmpeg can be asked to quit, see `Drop`.
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -176,6 +179,21 @@ impl CameraFeed {
 
 impl Drop for CameraFeed {
     fn drop(&mut self) {
+        // Ask ffmpeg to quit so it closes the stream properly. A killed
+        // viewer keeps occupying one of the printer's few viewer slots.
+        if let Some(mut stdin) = self.child.stdin.take() {
+            let _ = stdin.write_all(b"q");
+            let _ = stdin.flush();
+        }
+
+        let deadline = Instant::now() + QUIT_TIMEOUT;
+        while Instant::now() < deadline {
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -225,6 +243,26 @@ mod test {
             panic!("feed stopped playing");
         };
         assert_eq!(texture.size(), [WIDTH, HEIGHT]);
+    }
+
+    #[test]
+    fn stops_cleanly() {
+        if !ffmpeg_available() {
+            return;
+        }
+
+        let input = ["-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30"].map(String::from);
+        let mut feed = CameraFeed::spawn("test", &input).unwrap();
+        let ctx = Context::default();
+        assert!(wait_for(&mut feed, &ctx, |x| matches!(
+            x,
+            FeedStatus::Playing(_)
+        )));
+
+        // Quits on request, well before the kill fallback.
+        let start = Instant::now();
+        drop(feed);
+        assert!(start.elapsed() < QUIT_TIMEOUT);
     }
 
     #[test]
