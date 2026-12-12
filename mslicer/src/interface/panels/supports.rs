@@ -13,7 +13,7 @@ use crate::{
     task::{BuildAccelerationStructures, GenerateSupports},
 };
 
-const IN_DEV_WARNING: &str = "Support generation and placement is still in development. For the time being consider using RuneBrace for support placement.\n\nAt the moment supports are not saved into the project file!";
+const IN_DEV_WARNING: &str = "Check generated supports before printing, and add manual ones with the support tool where needed.\n\nAt the moment supports are not saved into the project file!";
 
 pub fn ui(app: &mut App, ui: &mut Ui, _ctx: &Context) {
     ui.horizontal_wrapped(|ui| {
@@ -77,62 +77,63 @@ pub fn ui(app: &mut App, ui: &mut Ui, _ctx: &Context) {
     }
 
     ui.collapsing("Support", |ui| {
-        ui.label("Preset");
-        ui.horizontal(|ui| {
-            ComboBox::from_id_salt("preset")
-                .selected_text("todo")
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(
-                        &mut app.project.support_config.preset,
-                        SupportPreset::LIGHT,
-                        "Light",
-                    );
-                    ui.selectable_value(
-                        &mut app.project.support_config.preset,
-                        SupportPreset::MDEIUM,
-                        "Medium",
-                    );
-                    ui.selectable_value(
-                        &mut app.project.support_config.preset,
-                        SupportPreset::HEAVY,
-                        "Heavy",
-                    );
-                });
-            ui.take_available_width();
+        grid("support_preset").show(ui, |ui| {
+            ui.label("Strength");
+            let preset = &mut app.project.support_config.preset;
+            let presets = [
+                (SupportPreset::LIGHT, "Light"),
+                (SupportPreset::MDEIUM, "Medium"),
+                (SupportPreset::HEAVY, "Heavy"),
+            ];
+            let current = (presets.iter())
+                .find(|x| x.0 == *preset)
+                .map(|x| x.1)
+                .unwrap_or("Custom");
+
+            ui.horizontal(|ui| {
+                ComboBox::from_id_salt("preset")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (value, name) in presets {
+                            ui.selectable_value(preset, value, name);
+                        }
+                    });
+                ui.take_available_width();
+            });
+            ui.end_row();
         });
-        ui.end_row();
     });
 
     let config = &mut app.project.support_config.auto_placement;
     ui.collapsing("Auto Placement", |ui| {
         grid("auto_placement").show(ui, |ui| {
-            ui.label("Default Lift");
+            ui.label("Lift");
             (app.project.support_config.default_lift)
-                .with::<Milimeter, _>(|x| DragValue::new(x).suffix(" mm").ui(ui));
+                .with::<Milimeter, _>(|x| DragValue::new(x).suffix(" mm").speed(0.1).ui(ui));
             ui.end_row();
 
-            ui.label("Max Angle");
-            DragValue::new(&mut config.max_angle).speed(0.01).ui(ui);
-            ui.end_row();
-
-            ui.label("Face Support Spacing");
-            DragValue::new(&mut config.face_support_spacing)
+            ui.label("Spacing")
+                .on_hover_text("Distance between support contact points. Lower is denser.");
+            DragValue::new(&mut config.spacing)
                 .suffix(" mm")
-                .speed(0.01)
+                .speed(0.05)
+                .range(1.0..=20.0)
                 .ui(ui);
             ui.end_row();
 
-            ui.label("Edge Angle Delta");
-            DragValue::new(&mut config.edge_angle_delta).ui(ui);
+            ui.label("Overhang Angle")
+                .on_hover_text("Surfaces within this angle of facing straight down are supported.");
+            DragValue::new(&mut config.max_angle)
+                .suffix("°")
+                .speed(0.5)
+                .range(5.0..=85.0)
+                .ui(ui);
             ui.end_row();
 
-            ui.label("Edge Support Spacing");
-            DragValue::new(&mut config.edge_support_spacing).ui(ui);
-            ui.end_row();
-
-            ui.label("Minimum Support Spacing");
+            ui.label("Bracing")
+                .on_hover_text("Tie neighboring support columns together with diagonal braces.");
             ui.horizontal(|ui| {
-                DragValue::new(&mut config.min_spacing).ui(ui);
+                ui.checkbox(&mut config.bracing, "");
                 ui.take_available_width();
             });
             ui.end_row();

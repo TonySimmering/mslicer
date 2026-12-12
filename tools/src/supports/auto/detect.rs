@@ -1,15 +1,48 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use common::container::ArrayCluster;
 use nalgebra::Vector3;
-use slicer::geometry::{
-    Ray,
-    mesh::{HalfEdgeMesh, Mesh},
-    primitive,
-    triangle::triangle_intersection,
-};
+use slicer::geometry::mesh::{HalfEdgeMesh, Mesh};
 
-use crate::supports::auto::{AutoPlacement, quazirandom::quazirandom_rect_2d};
+use crate::supports::auto::AutoPlacement;
+
+/// Point set that rejects points too close to an existing one.
+struct SpacedPoints {
+    cell: f32,
+    cells: HashMap<[i32; 3], Vec<Vector3<f32>>>,
+}
+
+impl SpacedPoints {
+    fn new(cell: f32) -> Self {
+        Self {
+            cell,
+            cells: HashMap::new(),
+        }
+    }
+
+    /// Adds the point unless another one is closer than `min_distance`,
+    /// which must not exceed the cell size.
+    fn insert(&mut self, point: Vector3<f32>, min_distance: f32) -> bool {
+        let key = point.map(|x| (x / self.cell).floor() as i32);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    let neighbor = [key.x + dx, key.y + dy, key.z + dz];
+                    let close = (self.cells.get(&neighbor).into_iter().flatten())
+                        .any(|x| (x - point).magnitude() < min_distance);
+                    if close {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        self.cells
+            .entry([key.x, key.y, key.z])
+            .or_default()
+            .push(point);
+        true
+    }
+}
 
 pub struct SupportPlacement {
     pub point: Vector3<f32>,
@@ -31,128 +64,56 @@ impl AutoPlacement {
         overhangs
     }
 
-    // Find edges that border two faces with different angles, at least one of
-    // the faces must be overhanging.
-    pub fn overhanging_edges(
-        &self,
-        mesh: &Mesh,
-        half_edge: &HalfEdgeMesh,
-        overhangs: &[(usize, Vector3<f32>)],
-    ) -> Vec<HashSet<u32>> {
-        let mut cluster = ArrayCluster::new(mesh.vertex_count());
+    /// Picks the points where supports touch the model: every local minimum
+    /// plus an evenly spaced covering of all overhanging faces. Lower points
+    /// are claimed first, since that is where each overhang starts printing.
+    pub fn place_contacts(&self, mesh: &Mesh, half_edge: &HalfEdgeMesh) -> Vec<SupportPlacement> {
+        let spacing = self.placement.spacing.max(0.25);
+        let min_height = self.placement.min_height;
+        let mut accepted = SpacedPoints::new(spacing);
+        let mut out = Vec::new();
 
-        for (face, normal) in overhangs.iter() {
-            let verts = mesh.face(*face);
-            for i in 0..3 {
-                let Some(edge) = half_edge.edge_for((verts[i], verts[(i + 1) % 3])) else {
-                    continue;
-                };
-
-                let Some(twin) = edge.twin else { continue }; // ✌️
-                let neighbor = half_edge.get_edge(twin).face as usize;
-
-                let neighbor_normal = mesh.transform_normal(&mesh.normal(neighbor));
-                let angle_diff = normal.angle(&neighbor_normal);
-
-                // 0.1 rad ≈ 5°
-                if angle_diff > self.placement.edge_angle_delta {
-                    cluster.union(edge.origin_vertex, edge.vertex);
-                }
+        // Local minima always get a support, they start as islands.
+        for point in self.place_point_supports(mesh, half_edge) {
+            if point.point.z >= min_height && accepted.insert(point.point, spacing * 0.5) {
+                out.push(point);
             }
         }
 
-        cluster
-            .clusters()
-            .map(|x| x.iter().copied().collect::<HashSet<_>>())
-            .collect()
-    }
+        let mut faces = (self.overhanging_faces(mesh).into_iter())
+            .map(|(face, normal)| (face, normal, mesh.face_verts(face)))
+            .collect::<Vec<_>>();
+        let lowest = |verts: &[Vector3<f32>; 3]| verts.iter().map(|x| x.z).fold(f32::MAX, f32::min);
+        faces.sort_by(|a, b| lowest(&a.2).total_cmp(&lowest(&b.2)));
 
-    pub fn place_face_supports(
-        &self,
-        mesh: &Mesh,
-        overhangs: &[(usize, Vector3<f32>)],
-    ) -> Vec<SupportPlacement> {
-        let mut out = Vec::new();
-        let bed_size = self.bed_size.xy().map(|x| x.raw());
-
-        for pos in quazirandom_rect_2d(bed_size, self.placement.face_support_spacing) {
-            let pos = pos - bed_size / 2.0;
-            let mut intersections = Vec::new();
-            for (idx, _angle) in overhangs.iter() {
-                let ray = Ray {
-                    origin: mesh.inv_transform(&pos.to_homogeneous()),
-                    direction: mesh.inv_transform_normal(&Vector3::z()),
-                };
-                let face = (mesh.face_verts_raw(*idx), mesh.normal(*idx));
-                if let Some(mut intersection) = triangle_intersection::<primitive::Ray>(face, ray) {
-                    intersection.1 = mesh.transform(&intersection.1);
-                    intersections.push(SupportPlacement {
-                        point: intersection.1,
-                        normal: mesh.transform_normal(&face.1),
-                    });
-                }
+        let mut candidates = Vec::new();
+        for (_face, normal, [a, b, c]) in faces {
+            let normal = normal.normalize();
+            if !normal.iter().all(|x| x.is_finite()) {
+                continue;
             }
 
-            out.extend(intersections);
-        }
+            // Grid of candidates over the triangle, including its corners and
+            // edges, dense enough that no gap is wider than the spacing.
+            let longest = (b - a)
+                .magnitude()
+                .max((c - a).magnitude())
+                .max((c - b).magnitude());
+            let steps = ((longest / (spacing * 0.5)).ceil() as usize).clamp(1, 64);
 
-        out
-    }
+            candidates.clear();
+            for i in 0..=steps {
+                for j in 0..=(steps - i) {
+                    let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+                    candidates.push(a + (b - a) * u + (c - a) * v);
+                }
+            }
+            candidates.sort_by(|a, b| a.z.total_cmp(&b.z));
 
-    pub fn place_edge_supports(
-        &self,
-        mesh: &Mesh,
-        half_edge: &HalfEdgeMesh,
-        overhangs: &[(usize, Vector3<f32>)],
-    ) -> Vec<SupportPlacement> {
-        let edge_runs = self.overhanging_edges(mesh, half_edge, overhangs);
-        let mut out = Vec::new();
-
-        for run in edge_runs.iter() {
-            let mut seen = HashSet::new();
-            let start = *run.iter().next().unwrap();
-            let mut stack = vec![(start, 0.0)];
-
-            while let Some((vertex, t)) = stack.pop() {
-                let start_edge = half_edge.incident_edge(vertex).unwrap();
-                let mut edge = start_edge;
-
-                while {
-                    if run.contains(&edge.vertex) {
-                        let canonical = (
-                            edge.origin_vertex.min(edge.vertex),
-                            edge.origin_vertex.max(edge.vertex),
-                        );
-
-                        if seen.insert(canonical) {
-                            let [a, b] = [edge.origin_vertex, edge.vertex]
-                                .map(|x| mesh.transform(&mesh.vertices()[x as usize]));
-
-                            let vector = b - a;
-                            let len = vector.magnitude();
-                            let unit = vector / len;
-
-                            let normal =
-                                (mesh.transform_normal(&mesh.normal(edge.face as usize))
-                                    + mesh.transform_normal(&mesh.normal(
-                                        half_edge.get_edge(edge.twin.unwrap()).face as usize,
-                                    )))
-                                .normalize();
-
-                            let mut t = t;
-                            while t < len {
-                                let point = a + unit * t;
-                                out.push(SupportPlacement { point, normal });
-                                t += self.placement.edge_support_spacing;
-                            }
-
-                            stack.push((edge.vertex, t - len));
-                        }
-                    }
-
-                    edge = half_edge.get_edge(half_edge.get_edge(edge.twin.unwrap()).next);
-                    edge != start_edge
-                } {}
+            for &point in candidates.iter() {
+                if point.z >= min_height && accepted.insert(point, spacing) {
+                    out.push(SupportPlacement { point, normal });
+                }
             }
         }
 

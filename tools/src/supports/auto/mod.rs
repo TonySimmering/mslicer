@@ -5,6 +5,7 @@ use common::{
     units::{Milimeter, Milimeters},
 };
 use nalgebra::Vector3;
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use slicer::geometry::{
     mesh::{HalfEdgeMesh, Mesh, orthogonal_basis},
     partitioning::Bvh,
@@ -15,6 +16,7 @@ use crate::supports::mesh::SupportPreset;
 
 pub mod detect;
 pub mod quazirandom;
+mod route;
 
 pub struct AutoPlacement {
     pub placement: PlacementConfig,
@@ -25,11 +27,34 @@ pub struct AutoPlacement {
 
 #[derive(Clone)]
 pub struct PlacementConfig {
-    pub min_spacing: f32,
+    /// Faces whose normal is within this many degrees of straight down are
+    /// supported.
     pub max_angle: f32,
-    pub face_support_spacing: f32,
-    pub edge_support_spacing: f32,
-    pub edge_angle_delta: f32,
+    /// Distance between support contact points in mm.
+    pub spacing: f32,
+    /// Overhangs lower than this (mm above the plate) are not supported.
+    pub min_height: f32,
+    /// Tie neighboring support columns together with diagonal braces.
+    pub bracing: bool,
+    /// Largest gap between two columns that still gets braced, in mm.
+    pub brace_distance: f32,
+}
+
+/// A diagonal brace between two support columns.
+#[derive(Clone, Debug)]
+pub struct Brace {
+    /// Indices into [`GeneratedSupports::supports`].
+    pub supports: [usize; 2],
+    pub points: [Vector3<f32>; 2],
+}
+
+#[derive(Default)]
+pub struct GeneratedSupports {
+    /// Contact point, end of the tip and the top of the vertical column.
+    pub supports: Vec<[Vector3<f32>; 3]>,
+    pub braces: Vec<Brace>,
+    /// Number of overhang points no support could reach.
+    pub unsupported: usize,
 }
 
 impl AutoPlacement {
@@ -52,44 +77,43 @@ impl AutoPlacement {
         half_edge: &HalfEdgeMesh,
         bvh: &Bvh,
         progress: &Progress,
-    ) -> Vec<[Vector3<f32>; 3]> {
-        let mut overhangs = Vec::new();
-        let min_dist = self.placement.min_spacing;
+    ) -> GeneratedSupports {
+        let contacts = self.place_contacts(mesh, half_edge);
+        progress.set_total(contacts.len() as u64 + 1);
 
-        let overhanging_faces = self.overhanging_faces(mesh);
-        let mut faces = self.place_face_supports(mesh, &overhanging_faces);
-        let mut edges = self.place_edge_supports(mesh, half_edge, &overhanging_faces);
-        for overhang in edges.iter() {
-            // i know its n²... shut up.
-            faces.retain(|x| (x.point - overhang.point).magnitude() > min_dist);
-        }
+        let radius = (self.support.radius + self.support.margin).get::<Milimeter>();
+        let tip_length = self.support.tip_length.get::<Milimeter>();
+        let bed = self.bed_size.xy().map(|x| x.raw()) / 2.0;
 
-        let points = self.place_point_supports(mesh, half_edge);
-        for overhang in points.iter() {
-            faces.retain(|x| (x.point - overhang.point).magnitude() > min_dist);
-            edges.retain(|x| (x.point - overhang.point).magnitude() > min_dist);
-        }
+        let routed = (contacts.par_iter())
+            .map(|contact| {
+                let route = route::route_contact(mesh, bvh, radius, tip_length, bed, contact);
+                progress.add_complete(1);
+                route
+            })
+            .collect::<Vec<_>>();
+
+        let unsupported = routed.iter().filter(|x| x.is_none()).count();
+        let supports = routed.into_iter().flatten().collect::<Vec<_>>();
+        let braces = if self.placement.bracing {
+            let radius = self.support.radius.get::<Milimeter>();
+            route::brace_columns(mesh, bvh, radius, self.placement.brace_distance, &supports)
+        } else {
+            Vec::new()
+        };
 
         info!(
-            "Placed {} supports. {{ point: {}, face: {}, edge: {} }}",
-            points.len() + faces.len() + edges.len(),
-            points.len(),
-            faces.len(),
-            edges.len()
+            "Placed {} supports and {} braces, {unsupported} points unreachable",
+            supports.len(),
+            braces.len()
         );
-        overhangs.extend([points, faces, edges].into_iter().flatten());
+        progress.set_finished();
 
-        progress.set_total(overhangs.len() as u64);
-        let radius = (self.support.radius + self.support.margin).get::<Milimeter>();
-        overhangs
-            .into_iter()
-            .filter_map(|x| {
-                let tip_start = x.point + x.normal * self.support.tip_length.get::<Milimeter>();
-                let mid = route_support(mesh, bvh, radius, tip_start);
-                progress.add_complete(1);
-                mid.map(|mid| [x.point, tip_start, mid])
-            })
-            .collect()
+        GeneratedSupports {
+            supports,
+            braces,
+            unsupported,
+        }
     }
 }
 
@@ -127,7 +151,7 @@ pub fn route_support(
     None
 }
 
-fn intersect_cylinder(
+pub(crate) fn intersect_cylinder(
     mesh: &Mesh,
     bvh: &Bvh,
     radius: f32,
@@ -154,11 +178,11 @@ fn intersect_cylinder(
 impl Default for PlacementConfig {
     fn default() -> Self {
         Self {
-            min_spacing: 5.0,
-            max_angle: 30.0,
-            face_support_spacing: 50.0,
-            edge_angle_delta: 0.1,
-            edge_support_spacing: 20.0,
+            max_angle: 45.0,
+            spacing: 4.0,
+            min_height: 0.3,
+            bracing: true,
+            brace_distance: 12.0,
         }
     }
 }
