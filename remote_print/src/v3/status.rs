@@ -170,6 +170,8 @@ pub struct ResponseMessage {
 pub struct ResponseData {
     pub cmd: u16,
     pub data: AckData,
+    #[serde(rename = "RequestID", default)]
+    pub request_id: String,
     #[serde(rename = "MainboardID")]
     pub mainboard_id: String,
 }
