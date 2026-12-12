@@ -187,6 +187,12 @@ impl RemotePrintManagerInner {
         }
     }
 
+    /// Stops all camera streams this app started, see
+    /// [`RemotePrintV3::release_cameras`].
+    pub fn release_cameras(&self) -> bool {
+        self.v3.release_cameras()
+    }
+
     pub fn set_timeout(&self, timeout: Duration) -> Result<()> {
         self.udp.set_read_timeout(Some(timeout))?;
         Ok(())
