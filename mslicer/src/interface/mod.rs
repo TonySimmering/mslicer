@@ -19,6 +19,7 @@ pub fn ui(app: &mut App, ctx: &Context) {
 
     mem::take(&mut app.state.queue_reset_ui).then(|| app.panels.reset_ui());
     CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+        app.panels.update(ui.available_width());
         let mut dock_state = app.panels.take_inner();
         DockArea::new(&mut dock_state)
             .show_leaf_close_all_buttons(false)

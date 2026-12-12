@@ -1,3 +1,13 @@
+# SimmeringSlicer
+
+A fork of [mslicer](https://github.com/connorslade/mslicer) with a guided Prepare / Supports / Preview / Device workflow, aimed at Elegoo resin printers on Linux.
+
+Install the latest build on Linux (Flatpak): download `SimmeringSlicer.flatpak` from the [latest release](https://github.com/TonySimmering/mslicer/releases/tag/latest), then run `flatpak install --user SimmeringSlicer.flatpak`.
+
+The original mslicer readme follows.
+
+---
+
 # mslicer [![Build][actions-badge]][actions] ![][download-badge] [![][release-badge]][releases]
 
 A high-performance, open-source slicer for MSLA resin printers.

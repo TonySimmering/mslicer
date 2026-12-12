@@ -7,11 +7,11 @@ use crate::{VERSION, core::App, interface::components::button_row};
 const LOGO: ImageSource = include_image!("../../../../dist/icon/icon.png");
 const BACKGROUND_TINT: Color32 = Color32::from_rgba_premultiplied(0, 0, 0, 100);
 
-const DESCRIPTION: &str = "Welcome to mslicer — a high-performance, open-source slicer for MSLA resin printers, created by Connor Slade.";
+const DESCRIPTION: &str = "Welcome to SimmeringSlicer — a resin slicer for MSLA printers. It is a fork of mslicer, the high-performance, open-source slicer created by Connor Slade.";
 const UPDATE_CHECK_TIP: &str =
     "You can disable or customize the check frequency in Workspace panel later.";
 
-const GITHUB_LINK: &str = "https://github.com/connorslade/mslicer";
+const GITHUB_LINK: &str = "https://github.com/TonySimmering/mslicer";
 const HOMEPAGE_LINK: &str = "https://mslicer.com";
 const GETTING_STARTED_LINK: &str = "https://mslicer.com/docs/getting-started";
 
@@ -28,7 +28,7 @@ pub fn ui(app: &mut App, ctx: &Context) {
 
             ui.vertical_centered(|ui| {
                 Image::new(LOGO).max_width(80.0).ui(ui);
-                ui.heading(format!("mslicer v{VERSION}"));
+                ui.heading(format!("{} v{VERSION}", crate::APP_NAME));
             });
             ui.separator();
 
@@ -39,9 +39,9 @@ pub fn ui(app: &mut App, ctx: &Context) {
                 ui.spacing_mut().item_spacing.x = 0.0;
 
                 ui.label("Source code is available on Github at ");
-                ui.hyperlink_to("@connorslade/mslicer", GITHUB_LINK)
+                ui.hyperlink_to("@TonySimmering/mslicer", GITHUB_LINK)
                     .on_hover_text(GITHUB_LINK);
-                ui.label(" and documentation is available at ");
+                ui.label(" and upstream mslicer documentation is available at ");
                 ui.hyperlink_to("mslicer.com", HOMEPAGE_LINK)
                     .on_hover_text(HOMEPAGE_LINK);
                 ui.label(".");

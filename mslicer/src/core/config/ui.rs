@@ -179,7 +179,9 @@ impl Default for UiConfig {
             hover_overlay: true,
             hover_overlay_detail: false,
 
-            update_check: UpdateCheckFrequency::EveryLaunch,
+            // The update manifest belongs to upstream mslicer, so it is off by
+            // default in this fork.
+            update_check: UpdateCheckFrequency::Never,
             last_update_check: None,
             ignore_update: None,
 

@@ -1,39 +1,61 @@
 name: Build
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            type: linux
-            target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            type: windows
-            target: x86_64-pc-windows-msvc
-          - os: macos-26
-            type: macos
-            target: aarch64-apple-darwin
-          - os: macos-26-intel
-            type: macos
-            target: x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
-
+  linux:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Build
-        run: cargo b -r -p mslicer -p slicer
+        run: cargo build --release -p mslicer
 
-      - name: Package
-        run: bash dist/${{ matrix.type }}/package.sh
+      - name: Install Flatpak tooling
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 
-      - name: Upload Build Artifacts
+      - name: Stage Flatpak files
+        run: |
+          mkdir -p dist/flatpak/files
+          cp target/release/mslicer dist/flatpak/files/
+          cp dist/icon/icon.svg dist/linux/mime.xml dist/flatpak/files/
+          cp dist/flatpak/com.tonysimmering.SimmeringSlicer.desktop dist/flatpak/files/
+          cp dist/flatpak/com.tonysimmering.SimmeringSlicer.metainfo.xml dist/flatpak/files/
+
+      - name: Build Flatpak bundle
+        run: |
+          flatpak-builder --user --force-clean --disable-rofiles-fuse \
+            --install-deps-from=flathub --repo=flatpak-repo \
+            flatpak-build dist/flatpak/com.tonysimmering.SimmeringSlicer.yml
+          flatpak build-bundle flatpak-repo SimmeringSlicer.flatpak \
+            com.tonysimmering.SimmeringSlicer \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Upload Flatpak artifact
         uses: actions/upload-artifact@v7
         with:
-          name: mslicer-${{ matrix.target }}
-          path: dist/${{ matrix.type }}/package/*
+          name: SimmeringSlicer-flatpak
+          path: SimmeringSlicer.flatpak
+
+      # Rolling release so the newest build always has a stable download link.
+      - name: Publish rolling release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest SimmeringSlicer.flatpak \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Latest build" \
+            --notes "Automatic build of main ($GITHUB_SHA). Install with: flatpak install --user SimmeringSlicer.flatpak"

@@ -18,6 +18,13 @@ use wgpu::{DeviceDescriptor, Features, Limits};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Display name of this fork of mslicer.
+pub const APP_NAME: &str = "SimmeringSlicer";
+/// Desktop application id, matches the Flatpak id and desktop entry.
+const APP_ID: &str = "com.tonysimmering.SimmeringSlicer";
+/// Config directory name, kept separate from upstream mslicer.
+const CONFIG_DIR: &str = "simmeringslicer";
+
 mod core;
 mod interface;
 mod render;
@@ -45,7 +52,7 @@ fn main() -> Result<()> {
     let format = tracing_subscriber::fmt::layer();
     let collector = egui_tracing::EventCollector::new();
 
-    let config_dir = dirs::config_dir().unwrap().join("mslicer");
+    let config_dir = dirs::config_dir().unwrap().join(CONFIG_DIR);
     fs::create_dir_all(&config_dir).context("Creating config dir")?;
 
     let log_file = File::create(config_dir.join("latest.log")).context("Opening log file")?;
@@ -57,7 +64,7 @@ fn main() -> Result<()> {
         .with(collector.clone())
         .with(file_layer)
         .init();
-    info!("Starting mslicer v{VERSION}");
+    info!("Starting {APP_NAME} v{VERSION}");
 
     let args = Args::parse();
     #[allow(unused_mut)]
@@ -72,10 +79,11 @@ fn main() -> Result<()> {
     }
 
     eframe::run_native(
-        "mslicer",
+        APP_NAME,
         NativeOptions {
             viewport: ViewportBuilder::default()
                 .with_inner_size(Vec2::new(1920.0, 1080.0))
+                .with_app_id(APP_ID)
                 .with_drag_and_drop(true)
                 .with_icon(icon()),
             depth_buffer: 24,

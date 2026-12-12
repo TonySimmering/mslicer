@@ -122,9 +122,9 @@ impl App {
 
     pub fn set_title(&mut self, ctx: &Context) {
         let title = if let Some(stem) = self.project.path.as_ref().and_then(|x| x.file_stem()) {
-            format!("mslicer — {}", stem.to_string_lossy())
+            format!("{} — {}", crate::APP_NAME, stem.to_string_lossy())
         } else {
-            "mslicer".into()
+            crate::APP_NAME.into()
         };
         ctx.send_viewport_cmd(ViewportCommand::Title(title));
     }
@@ -148,7 +148,6 @@ impl eframe::App for App {
 
         self.config.keybinds.update(ctx);
         self.project.update();
-        self.panels.update(ctx.viewport_rect().width());
         self.fps.update();
         self.history
             .set_max_mesh_size(self.config.ui.history_max_mesh_size);

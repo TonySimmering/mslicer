@@ -83,7 +83,10 @@ impl Panels {
         }
     }
 
-    pub fn update(&mut self, window_width: f32) {
+    /// Keeps the settings column at a constant pixel width when the dock
+    /// area changes size (e.g. window resize). `dock_width` is the width
+    /// available to the dock area this frame.
+    pub fn update(&mut self, dock_width: f32) {
         let surface = self.main_surface_mut();
         let (mut node, _) = surface.find_tab(&Tab::Viewport).unwrap();
 
@@ -98,14 +101,25 @@ impl Panels {
         };
 
         let previous_width = split.rect.width();
-        let min_size = 325.0 / window_width;
-        let change = previous_width / window_width;
-        split.fraction = if node.is_left() {
-            1.0 - (1.0 - split.fraction) * change
-        } else {
-            split.fraction * change
+        if previous_width <= 0.0 || dock_width <= 0.0 {
+            return;
         }
-        .clamp(min_size, 1.0);
+
+        // Only rescale when the dock area actually changed size, otherwise
+        // this would fight the user dragging the splitter.
+        if (previous_width - dock_width).abs() < 0.5 {
+            return;
+        }
+
+        // Smallest fraction the settings column may occupy.
+        let min_size = (325.0 / dock_width).min(0.9);
+        let change = previous_width / dock_width;
+        split.fraction = if node.is_left() {
+            // Viewport on the left: the settings column is `1 - fraction`.
+            (1.0 - (1.0 - split.fraction) * change).clamp(0.0, 1.0 - min_size)
+        } else {
+            (split.fraction * change).clamp(min_size, 1.0)
+        };
     }
 }
 
