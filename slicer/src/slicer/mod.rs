@@ -20,12 +20,17 @@ pub struct SlicerModel {
     pub mesh: Mesh,
     pub bounds: Bounds3D,
     pub exposure: u8,
+    /// Subtractive volumes remove material from every other model they
+    /// overlap. Used for hollowing cavities and drain holes.
+    pub subtract: bool,
 }
 
 impl Slicer {
     /// Creates a new slicer given a slice config, list of models, and their relative exposures.
     pub fn new(slice_config: SliceConfig, models: Vec<SlicerModel>) -> Self {
-        let max_z = models.iter().fold(0_f32, |max, model| {
+        // Subtractive volumes can't add any layers.
+        let solid = models.iter().filter(|model| !model.subtract);
+        let max_z = solid.fold(0_f32, |max, model| {
             let verts = model.mesh.vertices().iter();
             let z = verts.fold(0_f32, |max, &f| max.max(model.mesh.transform(&f).z));
             max.max(z)

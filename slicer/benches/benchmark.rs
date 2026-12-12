@@ -32,6 +32,7 @@ fn slicer(model: &[u8]) -> Slicer {
             mesh,
             bounds,
             exposure: 255,
+            subtract: false,
         }],
     )
 }

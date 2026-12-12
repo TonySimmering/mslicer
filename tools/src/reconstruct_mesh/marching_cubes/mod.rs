@@ -15,7 +15,7 @@ use itertools::Itertools;
 use nalgebra::{Vector2, Vector3};
 use ordered_float::OrderedFloat;
 
-mod table;
+pub(crate) mod table;
 use table::{EDGE_TABLE, TRIANGULATION_TABLE};
 
 #[rustfmt::skip]

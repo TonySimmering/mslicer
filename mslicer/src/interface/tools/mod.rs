@@ -11,6 +11,7 @@ pub mod brep_slicer;
 pub mod exposure_test;
 pub mod graphics_3d;
 pub mod height_map;
+pub mod hollow;
 pub mod image;
 pub mod internal_exposure_test;
 pub mod phonograph_record;

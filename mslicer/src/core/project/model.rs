@@ -31,6 +31,8 @@ pub struct Model {
     pub bvh: Option<Arc<Bvh>>,
     pub half_edge: Option<Arc<HalfEdgeMesh>>,
     pub supports: Supports,
+    /// Cavity and drain holes removed from the model while slicing.
+    pub hollow: Option<Hollow>,
     base_volume: Option<CubicMilimeters>,
 
     pub unit: MeshUnit,
@@ -43,6 +45,29 @@ pub struct Model {
     pub warnings: MeshWarnings,
     buffers: Option<MeshBuffers>,
     pub file: Option<PathBuf>,
+}
+
+/// Negative volume of a hollowed model, in the model's local space so it
+/// follows the model when it is moved, scaled or rotated.
+#[derive(Clone)]
+pub struct Hollow {
+    pub mesh: Mesh,
+    pub wall_thickness: f32,
+    pub holes: usize,
+    /// Volume removed in mm³ at the time of hollowing.
+    pub volume: f32,
+}
+
+impl Hollow {
+    /// The negative volume with the model's current transform applied.
+    pub fn transformed(&self, model: &Mesh) -> Mesh {
+        let mut mesh = self.mesh.clone();
+        mesh.set_position_unchecked(model.position());
+        mesh.set_scale_unchecked(model.scale());
+        mesh.set_rotation_unchecked(model.rotation());
+        mesh.update_transformation_matrix();
+        mesh
+    }
 }
 
 #[derive(Clone)]
@@ -79,6 +104,7 @@ impl Model {
             bvh: None,
             half_edge: None,
             supports: Supports::default(),
+            hollow: None,
             bounds: Bounds3D::from_mesh(&mesh),
             mesh,
 
@@ -180,6 +206,7 @@ impl Model {
         self.warnings = MeshWarnings::empty();
         self.bvh = None;
         self.half_edge = None;
+        self.hollow = None;
         self.buffers = None;
         self.update_oob(platform);
     }
@@ -319,6 +346,7 @@ impl Clone for Model {
             bvh: self.bvh.clone(),
             half_edge: self.half_edge.clone(),
             supports: Supports::default(),
+            hollow: self.hollow.clone(),
             base_volume: self.base_volume,
 
             unit: self.unit,
