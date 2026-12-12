@@ -5,9 +5,9 @@ use clone_macro::clone;
 use common::{misc::human_duration, slice::format::RasterFormat, units::Miliseconds};
 use const_format::concatcp;
 use egui::{
-    Align, CollapsingHeader, Color32, ComboBox, Context, DragValue, FontSelection, Label, Layout,
-    OutputCommand, ProgressBar, RichText, Separator, Spinner, Style, TextEdit, TextStyle, Ui,
-    Widget, WidgetText, text::LayoutJob, vec2,
+    Align, CollapsingHeader, Color32, ComboBox, Context, DragValue, FontSelection, Image, Label,
+    Layout, OutputCommand, ProgressBar, RichText, Separator, Spinner, Style, TextEdit, TextStyle,
+    Ui, Widget, WidgetText, text::LayoutJob, vec2,
 };
 use egui_phosphor::regular::{
     CIRCLE, COPY, NETWORK, PAUSE, PLAY, PLUGS, PRINTER, STOP, TRASH_SIMPLE, UPLOAD_SIMPLE,
@@ -28,11 +28,12 @@ use crate::{
         popup::{Popup, PopupIcon},
         theme,
     },
+    system::camera::{CameraFeed, FeedStatus},
     task::{PrinterConnect, PrinterScan, Webhook},
 };
 
 const PRINTER_READY_TIP: &str = "Upload a file here or send directly from the sliced panel.";
-const CAMERA_TIP: &str = "Starts the printer camera and opens the live stream in your video player. A player that can open network streams, such as VLC or mpv, needs to be installed.";
+const CAMERA_TIP: &str = "Starts the printer camera and shows its live view here.";
 const PORTS_DESCRIPTION: &str = "The default service ports can be changed while remote print is disabled. Zero means a random port will be picked.";
 const WEBHOOK_DESCRIPTION: &str =
     "Once a print is finished, a webhook (HTTP POST) can be sent to a service of your choice.";
@@ -493,72 +494,123 @@ fn printer_status(ui: &mut Ui, client: &Client) {
     });
 }
 
-/// Start, open and stop the printer's camera stream.
+/// Start and stop the printer's camera and show its live view.
 fn camera_controls(app: &mut App, ui: &mut Ui, client: &Client) {
     let Some(camera) = &client.camera else {
         return;
     };
     let mainboard = &client.mainboard;
 
-    let open_stream = |url: &str| {
-        if let Err(err) = open::that_detached(url) {
-            warn!("Failed to open camera stream: {err}");
-        }
-    };
+    let CameraState::Streaming { url } = camera else {
+        // Nothing to show unless the printer is streaming.
+        app.state.camera_feeds.remove(mainboard);
 
-    ui.horizontal_wrapped(|ui| match camera {
-        CameraState::Off | CameraState::Failed { .. } => {
-            if ui
-                .button(concatcp!(VIDEO_CAMERA, " Live Camera"))
-                .on_hover_text(CAMERA_TIP)
-                .clicked()
-            {
-                app.state.camera_auto_open.insert(mainboard.clone());
-                if let Err(err) = app.remote_print.set_camera(mainboard, true) {
+        ui.horizontal_wrapped(|ui| match camera {
+            CameraState::Requested => {
+                ui.add(Spinner::new());
+                ui.label("Starting camera…");
+            }
+            _ => {
+                if ui
+                    .button(concatcp!(VIDEO_CAMERA, " Live Camera"))
+                    .on_hover_text(CAMERA_TIP)
+                    .clicked()
+                    && let Err(err) = app.remote_print.set_camera(mainboard, true)
+                {
                     warn!("Failed to start camera: {err}");
                 }
-            }
 
-            if let CameraState::Failed { reason } = camera {
-                ui.label(reason);
-            }
-        }
-        CameraState::Requested => {
-            ui.add(Spinner::new());
-            ui.label("Starting camera…");
-        }
-        CameraState::Streaming { url } => {
-            // Open the viewer as soon as the printer hands out the stream.
-            if app.state.camera_auto_open.remove(mainboard) {
-                open_stream(url);
-            }
-
-            if ui
-                .button(concatcp!(VIDEO_CAMERA, " Open Live View"))
-                .on_hover_text(CAMERA_TIP)
-                .clicked()
-            {
-                open_stream(url);
-            }
-
-            if ui
-                .button(COPY)
-                .on_hover_text("Copy stream address")
-                .clicked()
-            {
-                ui.ctx().copy_text(url.clone());
-            }
-
-            if ui.button(concatcp!(STOP, " Stop Camera")).clicked() {
-                app.state.camera_auto_open.remove(mainboard);
-                if let Err(err) = app.remote_print.set_camera(mainboard, false) {
-                    warn!("Failed to stop camera: {err}");
+                if let CameraState::Failed { reason } = camera {
+                    ui.label(reason);
                 }
             }
+        });
+        return;
+    };
 
-            ui.weak(url);
+    let mut stop = false;
+    let mut retry = false;
+    ui.horizontal_wrapped(|ui| {
+        stop = ui.button(concatcp!(STOP, " Stop Camera")).clicked();
+
+        if ui
+            .button(COPY)
+            .on_hover_text("Copy stream address")
+            .clicked()
+        {
+            ui.ctx().copy_text(url.clone());
         }
+        ui.weak(url);
     });
+
+    // Start decoding the stream the first time it is shown.
+    let stale = (app.state.camera_feeds.get(mainboard)).is_some_and(|feed| feed.url() != url);
+    stale.then(|| app.state.camera_feeds.remove(mainboard));
+
+    let failed = app.state.camera_failed.contains_key(mainboard);
+    if !failed && !app.state.camera_feeds.contains_key(mainboard) {
+        match CameraFeed::start(url) {
+            Ok(feed) => {
+                app.state.camera_feeds.insert(mainboard.clone(), feed);
+            }
+            Err(err) => {
+                app.state.camera_failed.insert(mainboard.clone(), err);
+            }
+        }
+    }
+
+    let failure = match app.state.camera_feeds.get_mut(mainboard) {
+        Some(feed) => match feed.update(ui.ctx()) {
+            FeedStatus::Connecting => {
+                ui.horizontal(|ui| {
+                    ui.add(Spinner::new());
+                    ui.label("Connecting to camera…");
+                });
+                None
+            }
+            FeedStatus::Playing(texture) => {
+                let width = ui.available_width();
+                let size = texture.size_vec2();
+                let size = vec2(width, width * size.y / size.x);
+                ui.add(Image::new((texture.id(), size)).corner_radius(6));
+                None
+            }
+            FeedStatus::Failed(reason) => Some(reason),
+        },
+        None => None,
+    };
+
+    // Keep the message up without restarting the decoder every frame.
+    if let Some(reason) = failure {
+        app.state.camera_feeds.remove(mainboard);
+        app.state.camera_failed.insert(mainboard.clone(), reason);
+    }
+
+    if let Some(reason) = app.state.camera_failed.get(mainboard) {
+        ui.label(RichText::new(reason).color(Color32::from_rgb(230, 90, 90)));
+        ui.horizontal_wrapped(|ui| {
+            retry = ui.button(concatcp!(VIDEO_CAMERA, " Retry")).clicked();
+            if ui
+                .button("Open in Video Player")
+                .on_hover_text("Opens the stream address with the system video player.")
+                .clicked()
+                && let Err(err) = open::that_detached(url)
+            {
+                warn!("Failed to open camera stream: {err}");
+            }
+        });
+    }
+
+    if retry || stop {
+        app.state.camera_failed.remove(mainboard);
+    }
+
+    if stop {
+        app.state.camera_feeds.remove(mainboard);
+        if let Err(err) = app.remote_print.set_camera(mainboard, false) {
+            warn!("Failed to stop camera: {err}");
+        }
+    }
 }
 
 fn printer_section_name(client: &Client) -> LayoutJob {
