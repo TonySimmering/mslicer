@@ -37,6 +37,7 @@ fn main() -> Result<()> {
                     mesh,
                     bounds,
                     exposure: 255,
+                    subtract: false,
                 }];
                 let slicer = Slicer::new(SliceConfig::default(), models);
 

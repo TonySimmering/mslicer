@@ -5,6 +5,7 @@ use egui::Vec2;
 use egui_phosphor::regular::{CURSOR_CLICK, LINE_SEGMENT, TRIANGLE};
 use nalgebra::{Matrix4, Vector2, Vector3};
 use slicer::geometry::mesh::Mesh;
+use tools::hollow::HollowConfig;
 use wgpu::Device;
 
 use crate::{
@@ -28,6 +29,7 @@ pub struct UiState {
     pub stage: Stage,
     pub pending_auto_support: Vec<ModelId>,
     pub resin_name: String,
+    pub hollow_config: HollowConfig,
 
     // support stuff
     pub workspace: WorkspaceHover,

@@ -88,6 +88,7 @@ impl BrepSlicer {
                             entering: false,
                             priority: 0,
                             exposure: 0,
+                            subtract: false,
                         });
                     }
                 }

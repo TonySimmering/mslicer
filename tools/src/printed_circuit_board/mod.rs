@@ -181,6 +181,7 @@ impl PrintedCircuitBoard {
                     entering: normal,
                     priority: 255,
                     exposure: 255,
+                    subtract: false,
                 });
             }
         }

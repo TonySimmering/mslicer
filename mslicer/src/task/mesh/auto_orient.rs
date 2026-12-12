@@ -56,6 +56,8 @@ impl Task for AutoOrient {
 
                     // Supports were placed for the old orientation.
                     model.supports.clear();
+                    // Drain holes would no longer point down.
+                    model.hollow = None;
 
                     app.history
                         .track_model(id, ModelChange::Position(old_position));

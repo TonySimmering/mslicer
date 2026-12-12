@@ -25,6 +25,8 @@ pub struct Segment {
     pub entering: bool,
     pub priority: u8,
     pub exposure: u8,
+    /// Segment belongs to a subtractive volume.
+    pub subtract: bool,
 }
 
 impl Slicer {
@@ -62,6 +64,7 @@ impl Slicer {
                         entering: dir,
                         priority: model.exposure,
                         exposure: model.exposure,
+                        subtract: model.subtract,
                     })
                 });
 
@@ -124,26 +127,32 @@ pub fn layer(
         // Convert the intersections into runs of voxels to be
         // encoded into the layer.
         let mut depth = 0;
+        // Winding depth of subtractive volumes, anything inside one is empty.
+        let mut subtract_depth = 0;
         let mut exposures = [(0, 0); 256];
         let mut last = 0;
         for (a, b) in active.iter().tuple_windows() {
             let delta = 1 - (a.entering as i32) * 2;
-            depth += delta;
-
-            let exposure = &mut exposures[a.priority as usize];
-            exposure.1 += delta;
-
-            if a.entering {
-                (exposure.1 == 0).then(|| exposure.0 = 0);
+            if a.subtract {
+                subtract_depth += delta;
             } else {
-                exposure.0 = a.exposure;
+                depth += delta;
+
+                let exposure = &mut exposures[a.priority as usize];
+                exposure.1 += delta;
+
+                if a.entering {
+                    (exposure.1 == 0).then(|| exposure.0 = 0);
+                } else {
+                    exposure.0 = a.exposure;
+                }
             }
 
             let [a, b] = [a.x, b.x].map(|x| {
                 let pixel_x = (x - 0.5).ceil().max(0.0) as u64;
                 pixel_x.min(platform.x as u64)
             });
-            if depth != 0 && b != a {
+            if depth != 0 && subtract_depth == 0 && b != a {
                 let (start, length) = (a, b - a);
                 (start > last).then(|| out.push(Run::new(start - last, 0)));
 
@@ -157,7 +166,8 @@ pub fn layer(
         }
 
         if let Some(last) = active.last() {
-            errors += ((depth + 1 - (last.entering as i32) * 2) != 0) as u64;
+            let delta = (1 - (last.entering as i32) * 2) * (!last.subtract as i32);
+            errors += ((depth + delta) != 0) as u64;
         }
 
         // Fill the empty space at the end of the row
@@ -194,4 +204,94 @@ fn downsample_to_vec(chunks: &[(Vec<Run>, u64)], width: u64) -> Vec<Run> {
     let mut out = Vec::new();
     downsample(chunks.iter().map(|x| &x.0), width, &mut out);
     out
+}
+
+#[cfg(test)]
+mod test {
+    use common::slice::SliceConfig;
+    use common::units::Milimeters;
+    use nalgebra::{Vector2, Vector3};
+
+    use crate::{
+        geometry::{
+            bounds::Bounds3D,
+            mesh::{Mesh, MeshBuilder},
+        },
+        slicer::{Slicer, SlicerModel},
+    };
+
+    fn cuboid(min: Vector3<f32>, max: Vector3<f32>) -> Mesh {
+        let mut builder = MeshBuilder::new();
+        for i in 0..8_u32 {
+            let pick = |bit: u32, axis: usize| {
+                if (i >> bit) & 1 == 1 {
+                    max[axis]
+                } else {
+                    min[axis]
+                }
+            };
+            builder.add_vertex(Vector3::new(pick(0, 0), pick(1, 1), pick(2, 2)));
+        }
+        for quad in [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            builder.add_face([quad[0], quad[1], quad[2]]);
+            builder.add_face([quad[0], quad[2], quad[3]]);
+        }
+        builder.build()
+    }
+
+    fn model(mesh: Mesh, subtract: bool) -> SlicerModel {
+        SlicerModel {
+            bounds: Bounds3D::from_mesh(&mesh),
+            mesh,
+            exposure: 255,
+            subtract,
+        }
+    }
+
+    fn filled(models: Vec<SlicerModel>) -> Vec<u64> {
+        let config = SliceConfig {
+            platform_resolution: Vector2::new(100, 100),
+            slice_height: Milimeters::new(1.0),
+            ..Default::default()
+        };
+
+        let layers = Slicer::new(config, models).slice_raster();
+        (layers.iter())
+            .map(|layer| {
+                let runs = layer.data.iter().filter(|run| run.value > 0);
+                runs.map(|run| run.length).sum()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn subtractive_volume() {
+        let outer = || {
+            cuboid(
+                Vector3::new(20.0, 20.0, 0.0),
+                Vector3::new(80.0, 80.0, 10.0),
+            )
+        };
+        // Sticks out of the top and one side of the outer model, the parts
+        // outside must not be printed.
+        let inner = cuboid(
+            Vector3::new(40.0, 40.0, 4.0),
+            Vector3::new(90.0, 60.0, 20.0),
+        );
+
+        let solid = filled(vec![model(outer(), false)]);
+        assert!(solid.iter().all(|x| *x == 3600), "{solid:?}");
+
+        let hollow = filled(vec![model(outer(), false), model(inner, true)]);
+        assert_eq!(hollow.len(), solid.len());
+        assert_eq!(hollow[1], 3600);
+        assert_eq!(hollow[7], 3600 - 40 * 20);
+    }
 }

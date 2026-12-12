@@ -74,6 +74,7 @@ fn main() -> Result<()> {
             mesh,
             bounds,
             exposure: 255,
+            subtract: false,
         });
     }
 

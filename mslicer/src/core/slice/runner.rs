@@ -83,8 +83,20 @@ impl App {
             preview_models.push(PreviewModel::for_model(device, &mut model));
 
             // slicing
-            let (mut mesh, exposure) = (model.mesh, model.exposure);
             let offset = (platform / 2.0).push(-slice_height / 2.0);
+            if let Some(hollow) = &model.hollow {
+                let mut mesh = hollow.transformed(&model.mesh);
+                transform_mesh(&mut mesh, mm_to_px, offset);
+                triangles += mesh.face_count() as u64;
+                out.push(SlicerModel {
+                    bounds: Bounds3D::from_mesh(&mesh),
+                    mesh,
+                    exposure: model.exposure,
+                    subtract: true,
+                });
+            }
+
+            let (mut mesh, exposure) = (model.mesh, model.exposure);
 
             transform_mesh(&mut mesh, mm_to_px, offset);
             triangles += mesh.face_count() as u64;
@@ -93,6 +105,7 @@ impl App {
                 mesh,
                 bounds,
                 exposure,
+                subtract: false,
             });
 
             if let (Some(mut mesh), Some(preview)) = supports {
@@ -105,6 +118,7 @@ impl App {
                     mesh,
                     bounds,
                     exposure,
+                    subtract: false,
                 });
             }
         }

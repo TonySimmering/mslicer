@@ -2,7 +2,8 @@
 
 use egui::{Button, Context, Frame, RichText, SidePanel, Ui, Vec2, Widget};
 use egui_phosphor::regular::{
-    BANDAIDS, CUBE_FOCUS, FOLDER_OPEN, INFO, MAGNIFYING_GLASS, SPARKLE, SQUARES_FOUR,
+    BANDAIDS, CUBE_FOCUS, DROP_HALF_BOTTOM, FOLDER_OPEN, INFO, MAGNIFYING_GLASS, SPARKLE,
+    SQUARES_FOUR,
 };
 
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
         App,
         state::{Stage, Tool},
     },
-    interface::{panels::supports::auto_support_selected, shortcuts},
+    interface::{panels::supports::auto_support_selected, popup::Popup, shortcuts, tools},
     task::{AutoOrient, MeshRepair},
 };
 
@@ -112,6 +113,16 @@ fn toolbar(app: &mut App, ctx: &Context, ui: &mut Ui) {
             auto_support_selected(app);
         }
     });
+
+    if tool_button(DROP_HALF_BOTTOM)
+        .ui(ui)
+        .on_hover_text("Hollow\nHollow the selected models and add drain holes.")
+        .clicked()
+    {
+        Popup::new_seeded(tools::hollow::NAME, tools::hollow::interface)
+            .close_button(true)
+            .open(&mut app.popup);
+    }
 
     ui.separator();
     let hover_overlay = &mut app.config.ui.hover_overlay;

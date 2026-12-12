@@ -111,6 +111,7 @@ pub fn render<'a>(
                 entering: segment[1].y < segment[0].y,
                 priority: depth,
                 exposure: intensity,
+                subtract: false,
             });
         }
     }

@@ -18,6 +18,7 @@ pub struct Edge {
     pub entering: bool,
     pub priority: u8,
     pub exposure: u8,
+    pub subtract: bool,
 }
 
 #[derive(Debug)]
@@ -30,6 +31,7 @@ pub struct ActiveEdge {
     pub entering: bool,
     pub priority: u8,
     pub exposure: u8,
+    pub subtract: bool,
 }
 
 pub fn global_edge_table(segments: impl Iterator<Item = Segment>) -> VecDeque<Edge> {
@@ -39,6 +41,7 @@ pub fn global_edge_table(segments: impl Iterator<Item = Segment>) -> VecDeque<Ed
         entering,
         priority,
         exposure,
+        subtract,
     } in segments
     {
         let delta = p1 - p0;
@@ -73,6 +76,7 @@ pub fn global_edge_table(segments: impl Iterator<Item = Segment>) -> VecDeque<Ed
                 entering,
                 priority,
                 exposure,
+                subtract,
             });
         }
     }
@@ -110,6 +114,7 @@ pub fn update_active_edges(edges: &mut VecDeque<Edge>, active: &mut Vec<ActiveEd
             entering: edge.entering,
             priority: edge.priority,
             exposure: edge.exposure,
+            subtract: edge.subtract,
         });
     }
 
