@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+# Only the newest build of a branch may publish the rolling release.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linux:
     runs-on: ubuntu-24.04
