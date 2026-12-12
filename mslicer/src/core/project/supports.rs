@@ -5,6 +5,7 @@ use nalgebra::{Vector2, Vector3};
 use slicer::geometry::mesh::{Mesh, MeshBuilder};
 use tools::supports::{
     Support, SupportId,
+    auto::GeneratedSupports,
     mesh::{FaceMap, SupportPreset, Transform, build_raft},
 };
 use tracing::info;
@@ -16,11 +17,19 @@ use crate::{core::state::PreviewModel, render::util::MeshBuffers};
 pub struct Supports {
     auto: Vec<Support>,
     manual: Vec<Support>,
+    braces: Vec<SupportBrace>,
     transform: Transform,
 
     resolution: u32,
     mesh: Option<(Mesh, FaceMap)>,
     buffers: Option<MeshBuffers>,
+}
+
+/// Diagonal brace between two automatically placed supports.
+struct SupportBrace {
+    supports: [SupportId; 2],
+    points: [Vector3<f32>; 2],
+    radius: f32,
 }
 
 impl Supports {
@@ -36,6 +45,7 @@ impl Supports {
     pub fn clear(&mut self) {
         self.auto.clear();
         self.manual.clear();
+        self.braces.clear();
         self.transform = Default::default();
         self.invalidate_cache();
     }
@@ -46,15 +56,24 @@ impl Supports {
             .find(|s| s.id == id)
     }
 
-    pub fn replace_auto(&mut self, config: &SupportPreset, supports: Vec<[Vector3<f32>; 3]>) {
+    pub fn replace_auto(&mut self, config: &SupportPreset, generated: GeneratedSupports) {
         self.invalidate_cache();
-        self.auto = supports
-            .into_iter()
+        let radius = config.radius.get::<Milimeter>();
+        self.auto = (generated.supports.into_iter())
             .map(|points| Support {
                 id: SupportId::new(),
                 points,
                 tip_radius: config.tip_radius.get::<Milimeter>(),
-                radius: config.radius.get::<Milimeter>(),
+                radius,
+            })
+            .collect();
+
+        self.braces = (generated.braces.into_iter())
+            .map(|brace| SupportBrace {
+                supports: brace.supports.map(|x| self.auto[x].id),
+                points: brace.points,
+                // Slightly thinner than the columns they tie together.
+                radius: radius * 0.8,
             })
             .collect();
     }
@@ -111,6 +130,17 @@ impl Supports {
 
             let end = builder.next_face_idx();
             map.insert(support.id, Range::from(start..end));
+        }
+
+        for brace in self.braces.iter() {
+            let p = self.resolution;
+            let points = brace.points.map(|point| {
+                let mut point = point.component_mul(&self.transform.scale);
+                point.z += self.transform.position.z;
+                point
+            });
+
+            builder.add_cylinder((points[0], points[1]), (brace.radius, brace.radius), p);
         }
 
         build_raft(1.0, 1.0, &raft_points, &mut builder);
@@ -178,6 +208,7 @@ impl Supports {
     pub fn remove(&mut self, id: SupportId) {
         self.auto.retain(|x| x.id != id);
         self.manual.retain(|x| x.id != id);
+        self.braces.retain(|x| !x.supports.contains(&id));
     }
 
     pub fn preview(&mut self, device: &Device, color: SRgb<f32>) -> Option<PreviewModel> {

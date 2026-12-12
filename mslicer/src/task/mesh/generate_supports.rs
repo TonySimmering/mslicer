@@ -2,23 +2,22 @@ use clone_macro::clone;
 use common::{progress::Progress, units::Milimeters};
 use nalgebra::Vector3;
 use tools::supports::{
-    auto::{AutoPlacement, PlacementConfig},
+    auto::{AutoPlacement, GeneratedSupports, PlacementConfig},
     mesh::SupportPreset,
 };
 
 use crate::{
     core::project::model::{Model, ModelId},
+    interface::popup::{Popup, PopupIcon},
     task::{PollResult, Task, TaskApp, TaskStatus, thread::TaskThread},
 };
-
-type RoutedSupports = Vec<[Vector3<f32>; 3]>;
 
 pub struct GenerateSupports {
     model: ModelId,
     preset: SupportPreset,
 
     progress: Progress,
-    handle: TaskThread<RoutedSupports>,
+    handle: TaskThread<GeneratedSupports>,
 }
 
 impl GenerateSupports {
@@ -55,8 +54,18 @@ impl Task for GenerateSupports {
         self.handle
             .poll(app, "Failed to Generate Supports")
             .into_poll_result(|supports| {
+                let unsupported = supports.unsupported;
                 if let Some(model) = app.project.model(self.model) {
                     model.supports.replace_auto(&self.preset, supports);
+                }
+
+                if unsupported > 0 {
+                    let body = format!(
+                        "{unsupported} overhang point{} could not be reached by a support from the build plate. Check the model for unsupported areas, or try a different orientation.",
+                        ["", "s"][(unsupported != 1) as usize]
+                    );
+                    Popup::simple("Some Areas Unsupported", PopupIcon::Warning, body)
+                        .open(app.popup);
                 }
 
                 PollResult::complete()
