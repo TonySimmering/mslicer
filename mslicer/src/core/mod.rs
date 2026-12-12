@@ -141,6 +141,16 @@ impl App {
 
 // todo: move more of this or even the whole trait impl to interface
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // Stop decoding and give camera viewer slots back to the printers,
+        // they keep counting viewers that leave without saying so.
+        self.state.camera_feeds.clear();
+        if self.remote_print.is_initialized() && self.remote_print.release_cameras() {
+            // Commands are sent by the connection threads within a second.
+            std::thread::sleep(std::time::Duration::from_millis(1200));
+        }
+    }
+
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         ctx.request_repaint();
         self.set_title(ctx);

@@ -65,6 +65,8 @@ pub struct Client {
     pub pending_removal: bool,
     pub sender: Sender<Cmd>,
     was_printing: bool,
+    /// A viewer slot was already released for the pending camera request.
+    camera_retried: bool,
 }
 
 impl RemotePrintV3 {
@@ -184,14 +186,27 @@ impl RemotePrintV3 {
                                     && let Some(client) = clients.lock().get_mut(&mainboard_id)
                                 {
                                     let url = response.data.data.video_url;
+                                    let requested = client.camera == CameraState::Requested;
                                     client.camera = match (ack, url) {
-                                        // Disabling also acks without a url.
                                         (0, Some(url)) if !url.is_empty() => {
+                                            client.camera_retried = false;
                                             CameraState::Streaming { url: stream_url(&url, ip) }
                                         }
+                                        // Disabling also acks without a url. While a
+                                        // start is pending this is the release below.
+                                        (0, _) if requested => CameraState::Requested,
                                         (0, _) => CameraState::Off,
+                                        // The printer keeps counting viewers that never
+                                        // said goodbye (e.g. the app was closed while
+                                        // streaming). Release one slot and try again.
+                                        (1, _) if requested && !client.camera_retried => {
+                                            client.camera_retried = true;
+                                            let _ = client.sender.send(Cmd::VideoStream { enable: false });
+                                            let _ = client.sender.send(Cmd::VideoStream { enable: true });
+                                            CameraState::Requested
+                                        }
                                         (1, _) => CameraState::Failed {
-                                            reason: "Too many viewers are already connected to the camera.".into(),
+                                            reason: "Too many viewers are connected to the camera. Close other camera views, or restart the printer to clear stale ones.".into(),
                                         },
                                         (2, _) => CameraState::Failed {
                                             reason: "The printer reports that no camera is connected.".into(),
@@ -306,6 +321,7 @@ impl RemotePrintV3 {
     /// up in the client's camera state once the printer answers.
     pub fn set_camera(&self, mainboard: &str, enable: bool) -> Result<()> {
         if let Some(client) = self.clients().get_mut(mainboard) {
+            client.camera_retried = false;
             client.camera = if enable {
                 CameraState::Requested
             } else {
@@ -313,6 +329,22 @@ impl RemotePrintV3 {
             };
         }
         self.send_cmd(mainboard, Cmd::VideoStream { enable })
+    }
+
+    /// Tells every printer with an active camera to stop streaming, so the
+    /// viewer slot is given back. Returns whether anything was sent.
+    pub fn release_cameras(&self) -> bool {
+        let mut released = false;
+        for client in self.clients().values_mut() {
+            if client.camera != CameraState::Off {
+                client.camera = CameraState::Off;
+                released |= client
+                    .sender
+                    .send(Cmd::VideoStream { enable: false })
+                    .is_ok();
+            }
+        }
+        released
     }
 
     fn send_cmd(&self, mainboard: &str, cmd: Cmd) -> Result<()> {
@@ -338,6 +370,7 @@ impl Client {
             pending_removal: false,
             sender,
             was_printing: false,
+            camera_retried: false,
         }
     }
 }
