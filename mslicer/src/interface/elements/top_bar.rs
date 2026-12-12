@@ -32,8 +32,8 @@ use crate::{interface::popup::confirm_unsaved, system::windows::launch_install};
 
 const LINK_WEBSITE: &str = "https://mslicer.com";
 const LINK_ZULIP: &str = "https://mslicer.zulipchat.com";
-const LINK_SOURCE_CODE: &str = "https://github.com/connorslade/mslicer";
-const LINK_REPORT_BUG: &str = "https://github.com/connorslade/mslicer/issues/new";
+const LINK_SOURCE_CODE: &str = "https://github.com/TonySimmering/mslicer";
+const LINK_REPORT_BUG: &str = "https://github.com/TonySimmering/mslicer/issues/new";
 
 macro_rules! tool {
     ($app:expr, $ui:expr, $module:ident) => {
@@ -62,7 +62,7 @@ pub fn ui(app: &mut App, ctx: &Context) {
                 ui.style_mut().spacing.item_spacing.x = 4.0;
 
                 ui.add_space(4.0);
-                ui.heading("mslicer");
+                ui.heading(crate::APP_NAME);
                 ui.separator();
 
                 ui.style_mut().spacing.item_spacing.x = 6.0;
@@ -237,13 +237,14 @@ pub fn ui(app: &mut App, ctx: &Context) {
                 });
 
                 ui.menu_button(concatcp!(LIFEBUOY, " Help"), |ui| {
-                    link_button(ui, "Project Homepage", LINK_WEBSITE);
-                    link_button(ui, "Zulip Chat", LINK_ZULIP);
+                    link_button(ui, "mslicer Homepage (upstream)", LINK_WEBSITE);
+                    link_button(ui, "mslicer Zulip Chat (upstream)", LINK_ZULIP);
                     link_button(ui, "Source Code", LINK_SOURCE_CODE);
                     link_button(ui, "Bug Report", LINK_REPORT_BUG);
 
                     ui.separator();
-                    app.config.ui.about |= ui.button("About mslicer").clicked();
+                    app.config.ui.about |=
+                        ui.button(concatcp!("About ", crate::APP_NAME)).clicked();
                 });
 
                 ui.separator();

@@ -1,0 +1,36 @@
+# Flatpak manifest for SimmeringSlicer.
+#
+# The binary is built by cargo in CI (see .github/workflows/build.yml) and
+# copied into dist/flatpak/files before flatpak-builder runs, so this manifest
+# only packages prebuilt files.
+app-id: com.tonysimmering.SimmeringSlicer
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: simmeringslicer
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # Remote printing: printer discovery and uploads over the local network.
+  - --share=network
+  # Models, projects and sliced files (drag and drop, recents, CLI paths).
+  - --filesystem=home
+  - --filesystem=/run/media
+  - --filesystem=/media
+  - --talk-name=org.freedesktop.Notifications
+
+modules:
+  - name: simmeringslicer
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 mslicer /app/bin/simmeringslicer
+      - install -Dm644 com.tonysimmering.SimmeringSlicer.desktop -t /app/share/applications
+      - install -Dm644 com.tonysimmering.SimmeringSlicer.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 icon.svg /app/share/icons/hicolor/scalable/apps/com.tonysimmering.SimmeringSlicer.svg
+      - install -Dm644 mime.xml /app/share/mime/packages/com.tonysimmering.SimmeringSlicer.xml
+    sources:
+      - type: dir
+        path: files

@@ -1,3 +1,4 @@
 /target
 /dist/*/package
 .DS_Store
+dist/flatpak/files/

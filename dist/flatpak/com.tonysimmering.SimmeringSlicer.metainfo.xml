@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<component type="desktop-application">
+	<id>com.tonysimmering.SimmeringSlicer</id>
+	<name>SimmeringSlicer</name>
+	<summary>Resin slicer for MSLA printers</summary>
+
+	<metadata_license>CC0-1.0</metadata_license>
+	<project_license>GPL-3.0</project_license>
+	<launchable type="desktop-id">com.tonysimmering.SimmeringSlicer.desktop</launchable>
+	<content_rating type="oars-1.1" />
+
+	<url type="homepage">https://github.com/TonySimmering/mslicer</url>
+	<url type="vcs-browser">https://github.com/TonySimmering/mslicer</url>
+	<url type="bugtracker">https://github.com/TonySimmering/mslicer/issues</url>
+	<developer id="com.tonysimmering">
+		<name>Tony Simmering</name>
+	</developer>
+
+	<description>
+		<p>
+			SimmeringSlicer is a resin slicer for MSLA printers with a guided
+			Prepare, Supports, Preview and Device workflow. It is a fork of
+			mslicer by Connor Slade.
+		</p>
+		<p>
+			Exports Elegoo (.goo), Chitu (.ctb) and NanoDLP (.nanodlp) files.
+		</p>
+	</description>
+</component>

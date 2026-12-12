@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=SimmeringSlicer
+GenericName=Resin slicer
+Comment=Resin (MSLA) slicer, a fork of mslicer
+Exec=simmeringslicer %f
+Terminal=false
+Icon=com.tonysimmering.SimmeringSlicer
+StartupWMClass=com.tonysimmering.SimmeringSlicer
+Categories=Engineering;Printing;
+MimeType=model/stl;model/obj;application/vnd.chitubox.ctb;application/vnd.elegoo.goo;application/vnd.nano3d.nanodlp;application/vnd.connorcode.mslicer;
