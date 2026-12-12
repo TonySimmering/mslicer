@@ -25,6 +25,9 @@ pub struct UiState {
     pub queue_reset_ui: bool,
     pub line_support_debug: Vec<[Vector3<f32>; 2]>,
     pub tool: Tool,
+    pub stage: Stage,
+    pub pending_auto_support: Vec<ModelId>,
+    pub resin_name: String,
 
     // support stuff
     pub workspace: WorkspaceHover,
@@ -82,6 +85,29 @@ pub enum Tool {
     Select,
     Support,
     Orient,
+}
+
+/// Workflow stage shown in the top bar.
+#[derive(Default, Copy, Clone, PartialEq, Eq)]
+pub enum Stage {
+    #[default]
+    Prepare,
+    Supports,
+    Preview,
+    Device,
+}
+
+impl Stage {
+    pub const ALL: [Self; 4] = [Self::Prepare, Self::Supports, Self::Preview, Self::Device];
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Stage::Prepare => "Prepare",
+            Stage::Supports => "Supports",
+            Stage::Preview => "Preview",
+            Stage::Device => "Device",
+        }
+    }
 }
 
 #[derive(Default)]

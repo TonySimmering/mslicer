@@ -9,8 +9,9 @@ use tracing::{info, warn};
 use crate::{
     core::config::{
         peripherals::{RemotePrintConfig, SpacenavConfig},
-        printers::{PrinterPreset, PrinterRef},
+        printers::{PresetGuid, PrinterPreset, PrinterRef},
         render::RenderConfig,
+        resins::{ResinProfile, builtin_resins},
         sliced::SlicedConfig,
         ui::UiConfig,
     },
@@ -20,6 +21,7 @@ use crate::{
 pub mod peripherals;
 pub mod printers;
 pub mod render;
+pub mod resins;
 pub mod sliced;
 pub mod ui;
 
@@ -37,6 +39,7 @@ pub struct Config {
     pub keybinds: Keybinds,
 
     pub printers: Vec<PrinterPreset>,
+    pub resins: Vec<ResinProfile>,
     #[cfg(windows)]
     pub portable: bool,
 }
@@ -77,19 +80,37 @@ impl Config {
     }
 }
 
+/// Printer selected on first launch.
+const DEFAULT_PRINTER: &str = "Mars 5 Ultra";
+
 impl Default for Config {
     fn default() -> Self {
+        // Start out with a usable printer and resin instead of an unset one.
+        let mut default_slice_config = SliceConfig::default();
+        let mut default_printer = PrinterRef::Unset;
+        if let Some(preset) =
+            PresetGuid::global_by_name(DEFAULT_PRINTER).and_then(|guid| guid.resolve(&[]))
+        {
+            default_slice_config.platform_resolution = preset.resolution;
+            default_slice_config.platform_size = preset.volume;
+            default_printer = PrinterRef::Preset(preset.guid);
+        }
+        if let Some(resin) = builtin_resins().first() {
+            resin.apply(&mut default_slice_config);
+        }
+
         Self {
             ui: Default::default(),
             render: Default::default(),
             sliced: Default::default(),
             spacenav: Default::default(),
             remote_print: Default::default(),
-            default_slice_config: Default::default(),
-            default_printer: PrinterRef::Unset,
+            default_slice_config,
+            default_printer,
             keybinds: Default::default(),
 
             printers: Vec::new(),
+            resins: Vec::new(),
             #[cfg(windows)]
             portable: false,
         }

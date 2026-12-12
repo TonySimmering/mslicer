@@ -45,6 +45,14 @@ impl PresetGuid {
         Self { inner }
     }
 
+    /// Finds a built in printer preset by its exact name.
+    pub fn global_by_name(name: &str) -> Option<Self> {
+        (DEFAULT_PRINTERS.iter())
+            .flat_map(|x| x.1)
+            .find(|x| x.name == name)
+            .map(|x| Self { inner: x.guid })
+    }
+
     pub fn is_global(&self) -> bool {
         self.inner & (1 << 31) == 0
     }

@@ -1,8 +1,7 @@
 use egui::{
-    Align2, Area, Button, Color32, Context, Frame, Id, Order, Painter, PointerButton, Pos2, Rect,
-    RichText, Sense, Stroke, StrokeKind, Theme, Ui, Vec2, Widget, pos2, vec2,
+    Align2, Area, Color32, Context, Frame, Id, Order, Painter, PointerButton, Pos2, Rect, Sense,
+    Stroke, StrokeKind, Theme, Ui, Vec2, pos2, vec2,
 };
-use egui_phosphor::regular::{INFO, MAGNIFYING_GLASS};
 use egui_wgpu::Callback;
 use nalgebra::{Matrix4, Rotation3, Vector2, Vector3};
 use slicer::geometry::bounds::Bounds2D;
@@ -13,7 +12,7 @@ use crate::{
         project::model::Model,
         state::{GeometryHit, Tool, WorkspaceHover},
     },
-    interface::{components::grid, panels::supports::manual_support_placement},
+    interface::{components::grid, panels::supports::manual_support_placement, theme},
     render::{
         interface::basis::BasisRenderCallback,
         workspace::{WorkspaceRenderCallback, model::pick::pick_selection},
@@ -23,7 +22,6 @@ use crate::{
 
 const CANT_SUPPORT: &str =
     "Supports can't yet be placed. Click to initialize acceleration structures.";
-const TOGGLE_HOVER_TIP: &str = "Toggle hover overlay.\nShift click to toggle detailed view.";
 
 pub fn ui(app: &mut App, ui: &mut Ui, ctx: &Context) {
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
@@ -114,10 +112,7 @@ pub fn ui(app: &mut App, ui: &mut Ui, ctx: &Context) {
     }
 
     let painter = ui.painter();
-    let color = match app.config.ui.theme {
-        Theme::Dark => Color32::from_rgb(9, 9, 9),
-        Theme::Light => Color32::from_rgb(255, 255, 255),
-    };
+    let color = theme::viewport_background(app.config.ui.theme);
     painter.rect_filled(rect, 0.0, color);
 
     let scale_factor = ui.ctx().pixels_per_point();
@@ -127,7 +122,6 @@ pub fn ui(app: &mut App, ui: &mut Ui, ctx: &Context) {
 
     paint_area_selection(painter, app, &rect, px);
     paint_basis_vectors(painter, app, &rect);
-    paint_toolbar(app, ctx, &rect);
 
     // Can't just use `response.contains_pointer()` since the hover overlay can
     // take focus away from the viewport.
@@ -151,41 +145,6 @@ fn paint_area_selection(painter: &Painter, app: &mut App, rect: &Rect, px: Pos2)
         painter.rect_filled(rect, 4.0, fill);
         painter.rect_stroke(rect, 4.0, stroke, StrokeKind::Middle);
     }
-}
-
-fn paint_toolbar(app: &mut App, ctx: &Context, rect: &Rect) {
-    Area::new(Id::new("toolbar"))
-        .anchor(Align2::LEFT_TOP, Vec2::splat(10.0))
-        .constrain_to(*rect)
-        .show(ctx, |ui| {
-            Frame::new()
-                .inner_margin(Vec2::splat(8.0))
-                .corner_radius(ui.visuals().menu_corner_radius)
-                .fill(Color32::BLACK.lerp_to_gamma(Color32::TRANSPARENT, 0.25))
-                .show(ui, |ui| {
-                    let button = |icon: &str| {
-                        Button::new(RichText::new(icon).size(20.0)).min_size(Vec2::splat(30.0))
-                    };
-
-                    for (i, tool) in Tool::ALL.into_iter().enumerate() {
-                        let button = (button(tool.icon()).selected(tool == app.state.tool).ui(ui))
-                            .on_hover_text(format!("{}\nShortcut: {}", tool.name(), i + 1));
-
-                        let shortcut = app.config.keybinds.consume(ui.ctx(), tool.keybind());
-                        (button.clicked() || shortcut).then(|| app.state.tool = tool);
-                    }
-
-                    ui.separator();
-                    let hover_overlay = &mut app.config.ui.hover_overlay;
-                    let hover_detail = &mut app.config.ui.hover_overlay_detail;
-
-                    let icon = [INFO, MAGNIFYING_GLASS][*hover_detail as usize];
-                    *[hover_overlay, hover_detail][ui.input(|i| i.modifiers.shift) as usize] ^=
-                        (button(icon).selected(*hover_overlay).ui(ui))
-                            .on_hover_text(TOGGLE_HOVER_TIP)
-                            .clicked();
-                })
-        });
 }
 
 fn paint_basis_vectors(painter: &Painter, app: &mut App, rect: &Rect) {

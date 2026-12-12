@@ -5,8 +5,8 @@ use const_format::concatcp;
 use egui::{Color32, ComboBox, Context, DragValue, Grid, Ui, Widget, emath::OrderedFloat};
 use egui_extras::{Column, TableBuilder};
 use egui_phosphor::regular::{
-    ARROW_COUNTER_CLOCKWISE, ARROW_LINE_DOWN, ARROW_LINE_UP, CHECK_CIRCLE, INFO, LINK_BREAK,
-    LINK_SIMPLE, NOTE_PENCIL, PENCIL, PLUS, TIMER, TRASH, WARNING,
+    ARROW_COUNTER_CLOCKWISE, ARROW_LINE_DOWN, ARROW_LINE_UP, CHECK_CIRCLE, FLOPPY_DISK, INFO,
+    LINK_BREAK, LINK_SIMPLE, NOTE_PENCIL, PENCIL, PLUS, TIMER, TRASH, WARNING,
 };
 use egui_plot::{Line, MarkerShape, Plot, Points};
 use itertools::Itertools;
@@ -22,6 +22,7 @@ use crate::{
         config::{
             Config,
             printers::{PresetGuid, PrinterPreset, PrinterRef, ResolvedPrinterRef},
+            resins::{ResinProfile, builtin_resins},
         },
         history::{Change, SliceConfigChange},
     },
@@ -40,6 +41,7 @@ use common::{
 
 const VALIDATED_TIP: &str = "This printer has been tested and verified to work with with mslicer.";
 const ANTI_ALIAS_TIP: &str = "Uses supersample anti-aliasing (SSAA) to pick grayscale values that more accurately represent the actual model geometry. The value of this setting is the number of effective samples per voxel.";
+const RESIN_TIP: &str = "Applies layer height and exposure settings. The generic profiles are starting points, run an exposure test for your resin and save the result as your own profile.";
 const TRANSITION_LAYER_TIP: &str = "Transition layers interpolate between the bottom exposure settings and the normal exposure settings.";
 
 pub fn ui(app: &mut App, ui: &mut Ui, _ctx: &Context) {
@@ -108,6 +110,13 @@ pub fn ui(app: &mut App, ui: &mut Ui, _ctx: &Context) {
                     }
                 });
         });
+        ui.end_row();
+
+        ui.horizontal(|ui| {
+            ui.label("Resin");
+            ui.label(INFO).on_hover_text(RESIN_TIP);
+        });
+        resin_selector(app, ui);
         ui.end_row();
 
         let slice_config = &mut app.project.slice_config;
@@ -345,6 +354,88 @@ pub fn ui(app: &mut App, ui: &mut Ui, _ctx: &Context) {
             SliceConfigChange::ElephantFootFixer(post_processing.elephant_foot_fixer.clone()).into()
         }),
     );
+}
+
+/// Resin profile dropdown with a menu to save or delete user profiles.
+fn resin_selector(app: &mut App, ui: &mut Ui) {
+    let builtin = builtin_resins();
+    let current = (app.config.resins.iter())
+        .chain(builtin.iter())
+        .find(|x| x.matches(&app.project.slice_config))
+        .map(|x| x.name.clone());
+
+    let mut apply = None;
+    ui.horizontal(|ui| {
+        ui.style_mut().spacing.item_spacing.x = 4.0;
+        ComboBox::from_id_salt("resin")
+            .selected_text(current.as_deref().unwrap_or("Custom"))
+            .show_ui(ui, |ui| {
+                if !app.config.resins.is_empty() {
+                    ui.label("Your Resins");
+                    for resin in &app.config.resins {
+                        let selected = current.as_ref() == Some(&resin.name);
+                        if ui.selectable_label(selected, &resin.name).clicked() {
+                            apply = Some(resin.clone());
+                        }
+                    }
+                    ui.separator();
+                }
+
+                ui.label("Generic");
+                for resin in &builtin {
+                    let selected = current.as_ref() == Some(&resin.name);
+                    if ui.selectable_label(selected, &resin.name).clicked() {
+                        apply = Some(resin.clone());
+                    }
+                }
+            });
+
+        ui.menu_button(FLOPPY_DISK, |ui| {
+            ui.set_width(220.0);
+            ui.label("Save current settings as a resin profile");
+            ui.text_edit_singleline(&mut app.state.resin_name);
+
+            let name = app.state.resin_name.trim().to_owned();
+            if ui
+                .add_enabled(!name.is_empty(), egui::Button::new("Save"))
+                .clicked()
+            {
+                let profile = ResinProfile::from_slice_config(name, &app.project.slice_config);
+                app.config.resins.retain(|x| x.name != profile.name);
+                app.config.resins.push(profile);
+                app.state.resin_name.clear();
+                ui.close();
+            }
+
+            if !app.config.resins.is_empty() {
+                ui.separator();
+                let mut delete = None;
+                for (i, resin) in app.config.resins.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        (ui.button(TRASH).clicked()).then(|| delete = Some(i));
+                        ui.label(&resin.name);
+                    });
+                }
+                if let Some(delete) = delete {
+                    app.config.resins.remove(delete);
+                }
+            }
+        })
+        .response
+        .on_hover_text("Save or manage resin profiles");
+    });
+
+    if let Some(resin) = apply {
+        let config = &mut app.project.slice_config;
+        let history = &mut app.history;
+        history.track(SliceConfigChange::SliceHeight(config.slice_height).into());
+        history.track(SliceConfigChange::FirstLayers(config.first_layers).into());
+        history.track(SliceConfigChange::TransitionLayers(config.transition_layers).into());
+        history.track(SliceConfigChange::NormalExposure(config.exposure_config.clone()).into());
+        history
+            .track(SliceConfigChange::FirstExposure(config.first_exposure_config.clone()).into());
+        resin.apply(config);
+    }
 }
 
 enum PresetMenuResponse {
